@@ -1,8 +1,9 @@
 // The sticky decision bar: progress, "Approve all remaining", "Submit decision", key help. It decides nothing: counts and handlers come from the page.
-import Hint from "@/components/Hint";
+import { ControlHint } from "@/components/Hint";
 import { FOCUS } from "./styles";
 import { useState } from "react";
-import { decisionLine, type Counts } from "@/lib/close";
+import { decisionLine } from "@/lib/close";
+import type { Counts } from "@/lib/closeDecision";
 
 const KEYS: [string, string][] = [["j", "open the next entry"], ["k", "open the previous entry"], ["a", "approve the open entry"], ["r", "reject it (a note is required)"], ["Esc", "cancel a rejection, or close a source"], ["Ctrl+Enter", "save the rejection note"]];
 
@@ -49,15 +50,15 @@ export default function DecisionBar({ counts, locked, canAct, allOpened, openedT
               </p>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {!empty && <Hint k={approveAllWhy ?? "decision.approveAll"} disabled={!!approveAllWhy}><button disabled={!!approveAllWhy} onClick={onApproveRest} className={`rounded border border-green-700 px-3 py-1.5 font-medium text-green-900 disabled:opacity-50 dark:text-green-200 ${FOCUS}`}>
+              {!empty && <ControlHint k={approveAllWhy ?? "decision.approveAll"} disabled={!!approveAllWhy}><button disabled={!!approveAllWhy} onClick={onApproveRest} className={`rounded border border-green-700 px-3 py-1.5 font-medium text-green-900 disabled:opacity-50 dark:text-green-200 ${FOCUS}`}>
                 Approve all remaining
-              </button></Hint>}
-              <Hint k={!canAct ? "common.busy" : !ready ? "decision.submitNeeds" : "decision.submit"} disabled={!canAct || !ready}><button id="submit-decision" disabled={!canAct || !ready} onClick={onSubmit} className={`rounded bg-blue-700 px-4 py-1.5 font-medium text-white hover:bg-blue-800 disabled:opacity-50 ${FOCUS}`}>
+              </button></ControlHint>}
+              <ControlHint k={!canAct ? "common.busy" : !ready ? "decision.submitNeeds" : "decision.submit"} disabled={!canAct || !ready}><button id="submit-decision" disabled={!canAct || !ready} onClick={onSubmit} className={`rounded bg-blue-700 px-4 py-1.5 font-medium text-white hover:bg-blue-800 disabled:opacity-50 ${FOCUS}`}>
                 {empty ? "Confirm close with no entries" : "Submit decision"}
-              </button></Hint>
-              <Hint k="decision.help"><button aria-expanded={help} aria-controls="key-help" aria-label="Keyboard shortcuts" onClick={() => setHelp((h) => !h)} className={`rounded border border-neutral-400 px-2 py-1.5 font-medium ${FOCUS}`}>
+              </button></ControlHint>
+              <ControlHint k="decision.help"><button aria-expanded={help} aria-controls="key-help" aria-label="Keyboard shortcuts" onClick={() => setHelp((h) => !h)} className={`rounded border border-neutral-400 px-2 py-1.5 font-medium ${FOCUS}`}>
                 ?
-              </button></Hint>
+              </button></ControlHint>
             </div>
           </div>
         )}

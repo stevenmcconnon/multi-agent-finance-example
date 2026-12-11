@@ -1,7 +1,7 @@
 // One proposed journal entry: a row that opens to its journal, why, memory of earlier closes and approve/reject controls.
 // It holds no decision state: marks, notes, selection and focus belong to the page, which passes them in.
 import Chip from "@/components/Chip";
-import Hint from "@/components/Hint";
+import { ControlHint, PassiveHint } from "@/components/Hint";
 import type { HintKey } from "@/lib/hints";
 import { earlierNotes, entryHeading, entrySource, isYearEndEntry, type Source, type Tone } from "@/lib/close";
 import { usd, lineTotals } from "@/lib/money";
@@ -42,37 +42,37 @@ export default function CloseEntryCard({ entry: e, open, deciding, active, state
   const showSource = (el: HTMLElement) => onShow(entrySource(e, findings), el);
   return (
     <li className={`min-w-0 scroll-mt-4 rounded border bg-white dark:bg-neutral-900 ${deciding && active ? "border-blue-500" : "border-neutral-200 dark:border-neutral-800"}`}>
-      <Hint k={deciding ? "entry.row" : "entry.rowDone"} disabled={!deciding} className="w-full">
+      <ControlHint k={deciding ? "entry.row" : "entry.rowDone"} disabled={!deciding} className="w-full">
       <button id={`entry-${e.id}`} aria-expanded={open} disabled={!deciding} onClick={onSelect} className={`flex w-full items-start gap-2 p-3 text-left text-sm disabled:cursor-default ${FOCUS}`}>
         <span aria-hidden className={`mt-0.5 shrink-0 text-neutral-600 transition-transform dark:text-neutral-400 ${open ? "rotate-90" : ""}`}>▸</span>
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           {isYearEndEntry(e) && <Chip tone="blue" hint="entry.yearEnd" passive className="basis-full">{entryHeading(e)}</Chip>}
           <span className="min-w-0 flex-1 basis-56 break-words font-medium">{e.memo}</span>
-          <Hint k="entry.amount" mode="passive" className="font-mono tabular-nums">{usd(total.debit)}</Hint>
+          <PassiveHint k="entry.amount" className="font-mono tabular-nums">{usd(total.debit)}</PassiveHint>
           <Chip tone={state.tone} hint={STATE[state.tone]} passive>{state.label}</Chip>
           {memory.chip && <Chip tone="neutral" hint="entry.memory" passive>{memory.chip}</Chip>}
           {deciding && <span className="text-xs font-medium text-blue-800 underline dark:text-blue-300">{open ? "Hide" : "Review"}</span>}
         </span>
       </button>
-      </Hint>
+      </ControlHint>
       {open && (
         <div className="space-y-2 border-t border-neutral-200 p-3 dark:border-neutral-800">
           <p className="break-words text-sm">{e.why}</p>
           {memory.notes.map((n) => (
             <Remembered key={`${n.period}-${n.quote}`} {...n} />
           ))}
-          <Hint k="entry.source"><button onClick={(ev) => showSource(ev.currentTarget)} className={`rounded text-xs underline ${FOCUS}`}>
+          <ControlHint k="entry.source"><button onClick={(ev) => showSource(ev.currentTarget)} className={`rounded text-xs underline ${FOCUS}`}>
             Source record{e.finding ? ` (${e.finding.kind.replaceAll("_", " ")})` : ""}
-          </button></Hint>
+          </button></ControlHint>
           <JournalTable lines={e.lines} balances={e.balances} accounts={accounts} onFigure={showSource} />
           {deciding && (
             <div className="flex flex-wrap items-start gap-2">
-              <Hint k={canAct ? "entry.approve" : lock} disabled={!canAct}><button disabled={!canAct} onClick={() => onMark("approve")} className={`rounded bg-green-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-green-800 disabled:opacity-50 ${FOCUS}`}>
+              <ControlHint k={canAct ? "entry.approve" : lock} disabled={!canAct}><button disabled={!canAct} onClick={() => onMark("approve")} className={`rounded bg-green-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-green-800 disabled:opacity-50 ${FOCUS}`}>
                 Approve (a)
-              </button></Hint>
-              <Hint k={canAct ? "entry.reject" : lock} disabled={!canAct}><button disabled={!canAct} onClick={() => onMark("reject")} className={`rounded bg-red-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-50 ${FOCUS}`}>
+              </button></ControlHint>
+              <ControlHint k={canAct ? "entry.reject" : lock} disabled={!canAct}><button disabled={!canAct} onClick={() => onMark("reject")} className={`rounded bg-red-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-50 ${FOCUS}`}>
                 Reject (r)
-              </button></Hint>
+              </button></ControlHint>
               {mark === "reject" && (
                 <div className="w-full space-y-2">
                   <label className="block text-sm">
@@ -90,9 +90,9 @@ export default function CloseEntryCard({ entry: e, open, deciding, active, state
                       className={FIELD}
                     />
                   </label>
-                  <Hint k={noteSaved ? "entry.saveNote" : "entry.saveNoteDisabled"} disabled={!noteSaved}><button disabled={!noteSaved} onClick={onSaveNote} className={`rounded border border-red-700 px-3 py-1.5 text-sm font-medium text-red-900 disabled:opacity-50 dark:text-red-200 ${FOCUS}`}>
+                  <ControlHint k={noteSaved ? "entry.saveNote" : "entry.saveNoteDisabled"} disabled={!noteSaved}><button disabled={!noteSaved} onClick={onSaveNote} className={`rounded border border-red-700 px-3 py-1.5 text-sm font-medium text-red-900 disabled:opacity-50 dark:text-red-200 ${FOCUS}`}>
                     Save rejection and continue
-                  </button></Hint>
+                  </button></ControlHint>
                 </div>
               )}
             </div>

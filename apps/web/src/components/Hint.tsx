@@ -1,4 +1,12 @@
-// A short plain-words explanation on hover, keyboard focus or tap, text from lib/hints.ts. It does not hold app state or move layout.
+// A short plain-words explanation, text from lib/hints.ts. It does not hold app state or move layout. Pick the wrapper by what the child is:
+//
+//   wrapper        child                          wrapper focusable?  child cloned?          opens on
+//   TermHint       plain words or a badge         yes (tab stop)      no                     hover, focus, tap
+//   PassiveHint    text inside a button/summary   no (the control is) no                     hover, tap
+//   ControlHint    an enabled button, link, input no (the child is)   aria-describedby added  hover, focus
+//   ControlHint    the same, `disabled` set       yes (tab stop)      pointer-events-none    hover, focus, tap
+//
+// A disabled control gets no events of its own, so its wrapper takes focus and the tap instead.
 import { cloneElement, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { HINTS, type HintKey } from "@/lib/hints";
@@ -12,15 +20,13 @@ type Props = {
   /** The hint to show; null shows nothing (and keeps the same elements, so focus is never lost when it changes). */
   k: HintKey | null;
   extra?: string;
-  /** "term": the wrapper is the focusable trigger (plain words). "passive": hover and tap only, for use inside a button. Default: the child is the control. */
-  mode?: "term" | "passive";
-  /** The child is a disabled control: the wrapper becomes focusable so the reason can be read by keyboard and hover. */
-  disabled?: boolean;
+  /** Which row of the table above: set by the exported wrappers, never by a call site. */
+  variant: "term" | "passive" | "control" | "disabled";
   className?: string;
   children: React.ReactNode;
 };
 
-export default function Hint({ k, extra, mode, disabled, className = "", children }: Props) {
+function Hint({ k, extra, variant, className = "", children }: Props) {
   const id = useId();
   const box = useRef<HTMLSpanElement>(null);
   const tip = useRef<HTMLDivElement>(null);
@@ -29,7 +35,8 @@ export default function Hint({ k, extra, mode, disabled, className = "", childre
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const text = k ? HINTS[k] + (extra ? ` ${extra}` : "") : "";
   const open = !!text && !on.dismissed && (on.hover || on.focus || on.tap);
-  const wrapped = !mode && !disabled; // a display:contents wrapper: the child keeps its own layout
+  const wrapped = variant === "control"; // a display:contents wrapper: the child keeps its own layout
+  const disabled = variant === "disabled";
   const set = (p: Partial<typeof on>) => setOn((o) => ({ ...o, ...p }));
 
   useLayoutEffect(() => setHost(open ? box.current?.closest("dialog") ?? document.body : null), [open]); // a modal dialog covers the page: its hints must live inside it
@@ -60,7 +67,7 @@ export default function Hint({ k, extra, mode, disabled, className = "", childre
 
   const child = wrapped && text && isValidElement<Record<string, unknown>>(children) ? cloneElement(children, { "aria-describedby": id }) : children;
   const inert = disabled && isValidElement<{ className?: string }>(child) ? cloneElement(child, { className: `${child.props.className ?? ""} pointer-events-none` }) : child;
-  const focusable = (mode === "term" || disabled) && !!text;
+  const focusable = (variant === "term" || disabled) && !!text;
   return (
     <span
       ref={box}
@@ -70,7 +77,7 @@ export default function Hint({ k, extra, mode, disabled, className = "", childre
       onMouseLeave={() => set({ hover: false, tap: false })}
       onFocus={(e) => e.target.matches(":focus-visible") && set({ focus: true, dismissed: false })}
       onBlur={() => set({ focus: false })}
-      onClick={() => mode && set({ tap: true, dismissed: false })}
+      onClick={() => !wrapped && set({ tap: true, dismissed: false })}
       className={`${wrapped ? "contents" : "inline-block max-w-full"} ${focusable ? RING : ""} ${className}`}
     >
       {inert}
@@ -90,3 +97,8 @@ export default function Hint({ k, extra, mode, disabled, className = "", childre
     </span>
   );
 }
+
+type Wrapper = Omit<Props, "variant">;
+export const TermHint = (p: Wrapper) => <Hint variant="term" {...p} />;
+export const PassiveHint = (p: Wrapper) => <Hint variant="passive" {...p} />;
+export const ControlHint = ({ disabled, ...p }: Wrapper & { disabled?: boolean }) => <Hint variant={disabled ? "disabled" : "control"} {...p} />;

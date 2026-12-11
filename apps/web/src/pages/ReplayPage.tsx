@@ -1,6 +1,6 @@
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useEffect, useState } from "react";
-import Hint, { TERM } from "@/components/Hint";
+import { TermHint, TERM } from "@/components/Hint";
 import { errorMessage, getReplay, getToken } from "@/lib/api";
 import type { Checkpoint } from "@/lib/schemas";
 
@@ -42,8 +42,8 @@ export default function ReplayPage() {
           <li key={c.checkpoint_id} className="relative">
             <span className="absolute -left-[23px] top-1.5 h-3 w-3 rounded-full bg-blue-600" />
             <div className="flex flex-wrap items-baseline gap-2 text-sm">
-              <Hint k="replay.step" mode="term" className="font-mono text-xs text-neutral-500">step {c.step}</Hint>
-              <Hint k="replay.node" mode="term" className={`font-medium ${TERM}`}>{c.node}</Hint>
+              <TermHint k="replay.step" className="font-mono text-xs text-neutral-500">step {c.step}</TermHint>
+              <TermHint k="replay.node" className={`font-medium ${TERM}`}>{c.node}</TermHint>
               <time className="text-xs text-neutral-500">{new Date(c.at).toLocaleString()}</time>
             </div>
             <pre className="mt-1 overflow-x-auto rounded bg-white p-2 text-xs dark:bg-neutral-900">

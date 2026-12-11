@@ -1,7 +1,7 @@
 // The only door to the API: Bearer token (Cognito: in memory; dev persona: localStorage), every payload parsed with Zod.
 import { z } from "zod";
 import { STREAM_CLOSED, errorSentence } from "./present";
-import { Answer, Checkpoint, CloseOutcome, Config, Document, PeriodMenu, Principal, TokenResponse, TurnEvent } from "./schemas";
+import { Answer, Checkpoint, CloseOutcome, Config, Document, PeriodMenu, Principal, TokenResponse, TurnEvent } from "./schemas/index.ts";
 import { sseFramer } from "./sse";
 
 export const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";

@@ -1,6 +1,7 @@
-// The controller's screen, as pure functions: what to show first, what may be clicked, what a decision is.
+// The controller's screen wording, as pure functions: triage, sources, status and result text, refusals. The decision itself lives in closeDecision.ts.
 import { drCr, usd } from "./money.ts";
-import type { Attention, Balance, Citation, CloseEntry, CloseFinding, CloseOutcome, CloseReport, Commentary, Release, Variance, WorthALook } from "./schemas.ts";
+import type { Counts, Marks, Notes } from "./closeDecision.ts";
+import type { Attention, Balance, Citation, CloseEntry, CloseFinding, CloseOutcome, CloseReport, Commentary, Release, Variance, WorthALook } from "./schemas/index.ts";
 
 export type CloseView = { findings: CloseFinding[]; entries: CloseEntry[]; commentary: Commentary[] };
 
@@ -22,38 +23,6 @@ export function triage(v: CloseView) {
     explanations: v.commentary,
   };
 }
-
-// ---- the decision ----
-export type Marks = Record<string, "approve" | "reject">;
-export type Notes = Record<string, string>;
-
-/** Small, honest friction against rubber-stamping: "approve all remaining" waits until every entry was opened. */
-export const allOpened = (ids: string[], opened: ReadonlySet<string>) => ids.every((id) => opened.has(id));
-
-/** A rejection counts only with a note. */
-export const isDecided = (id: string, marks: Marks, notes: Notes) =>
-  marks[id] === "approve" || (marks[id] === "reject" && !!notes[id]?.trim());
-
-export const readyToSubmit = (ids: string[], marks: Marks, notes: Notes) => ids.length > 0 && ids.every((id) => isDecided(id, marks, notes));
-
-/** A clean month reaches the approver with no entries: confirming that is the whole decision, and it can be submitted at once. */
-export const canSubmit = (ids: string[], marks: Marks, notes: Notes) => ids.length === 0 || readyToSubmit(ids, marks, notes);
-
-export const approveRemaining = (ids: string[], marks: Marks, notes: Notes): Marks => {
-  const next = { ...marks };
-  for (const id of ids) if (!isDecided(id, marks, notes)) next[id] = "approve";
-  return next;
-};
-
-export function buildDecision(ids: string[], marks: Marks, notes: Notes) {
-  const approved = ids.filter((id) => marks[id] === "approve");
-  const rejected = Object.fromEntries(ids.filter((id) => marks[id] === "reject").map((id) => [id, notes[id].trim()]));
-  return { approved, rejected };
-}
-
-/** Shown before the click; the server refuses it too: close/service.py before the graph resumes, then the ledger. */
-export const separationBlock = (userId: string | undefined, preparedBy: string) =>
-  userId && userId === preparedBy ? `${userId} prepared these entries, so someone else must approve them (separation of duties).` : null;
 
 // ---- every figure opens its source ----
 export type Source = { title: string; summary?: string; rows: [string, string][]; citations?: Citation[]; first?: number };
@@ -203,22 +172,7 @@ export function summaryCounts(t: ReturnType<typeof triage>, pending: boolean): S
   return blockers.n > 0 ? counts : [rest[0], rest[1], blockers, rest[2]];
 }
 
-export type Counts = { total: number; decided: number; approved: number; rejected: number };
-export function decisionCounts(ids: string[], marks: Marks, notes: Notes): Counts {
-  const approved = ids.filter((id) => marks[id] === "approve").length;
-  const rejected = ids.filter((id) => marks[id] === "reject" && isDecided(id, marks, notes)).length;
-  return { total: ids.length, decided: approved + rejected, approved, rejected };
-}
 export const decisionLine = (c: Counts) => `${c.decided} of ${c.total} decided${c.decided ? ` · ${c.approved} approved · ${c.rejected} rejected` : ""}`;
-
-/** The first undecided entry after `from`, wrapping round; never `from` itself. */
-export function nextUndecided(ids: string[], from: number, marks: Marks, notes: Notes): string | null {
-  for (let k = 1; k < ids.length; k++) {
-    const id = ids[(from + k) % ids.length];
-    if (!isDecided(id, marks, notes)) return id;
-  }
-  return null;
-}
 
 const NOTE_CHIP_MAX = 40;
 /** The chip on an entry row: opened or not, then the decision. A rejection with no note yet says so. */

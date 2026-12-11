@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import Hint, { TERM } from "@/components/Hint";
+import { ControlHint, TermHint, TERM } from "@/components/Hint";
 import type { HintKey } from "@/lib/hints";
 import { getConfig } from "@/lib/api";
 import { answerOutcome, sectionLabel } from "@/lib/present";
@@ -85,27 +85,27 @@ const PHASE: Record<TimelinePhase, { eyebrow: string; title: string; hint: HintK
 
 function InfoTip({ label, k }: { label: string; k: HintKey }) {
   return (
-    <Hint k={k}>
+    <ControlHint k={k}>
       <button type="button" aria-label={`About: ${label}`} className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current text-xs font-bold opacity-60 transition hover:opacity-100 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
         ?
       </button>
-    </Hint>
+    </ControlHint>
   );
 }
 
 const Badge = ({ ok, children, hint }: { ok: boolean; children: React.ReactNode; hint: HintKey }) => (
-  <Hint k={hint} mode="term" className="ml-1"><span className={`ml-1 rounded px-1.5 py-0.5 text-xs font-medium ${ok ? "bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-200" : "bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-200"}`}>
+  <TermHint k={hint} className="ml-1"><span className={`ml-1 rounded px-1.5 py-0.5 text-xs font-medium ${ok ? "bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-200" : "bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-200"}`}>
     {children}
-  </span></Hint>
+  </span></TermHint>
 );
 
 const KindBadge = ({ kind }: { kind?: Kind }) =>
-  kind ? <Hint k={KIND_HINT[kind]} mode="term" className="ml-2"><span className={`rounded px-1.5 py-0.5 text-xs font-medium ${KIND_STYLE[kind]}`}>{kind}</span></Hint> : null;
+  kind ? <TermHint k={KIND_HINT[kind]} className="ml-2"><span className={`rounded px-1.5 py-0.5 text-xs font-medium ${KIND_STYLE[kind]}`}>{kind}</span></TermHint> : null;
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <li className="flex gap-3">
-      <span className="w-24 shrink-0 pt-0.5 text-right font-mono text-xs uppercase text-neutral-500"><Hint k={AGENT_HINT[label] ?? null} mode="term" className={TERM}>{label}</Hint></span>
+      <span className="w-24 shrink-0 pt-0.5 text-right font-mono text-xs uppercase text-neutral-500"><TermHint k={AGENT_HINT[label] ?? null} className={TERM}>{label}</TermHint></span>
       <div className="min-w-0 flex-1 text-sm">{children}</div>
     </li>
   );
@@ -140,7 +140,7 @@ function EventRow({ item, index, busy, answered, onDecide }: { item: TimelineIte
           <KindBadge kind="deterministic" />{" "}
           <Badge ok={e.data.allow} hint="trace.allow">{e.data.allow ? "allow" : "deny"}</Badge>{" "}
           <span className="break-all font-mono">{e.data.action}</span> on <span className="break-all font-mono">{e.data.resource}</span>
-          {e.data.fail_closed && <Hint k="trace.failClosed" mode="term" className="ml-2 font-semibold text-red-700 dark:text-red-300">fail-closed (decided by outage)</Hint>}
+          {e.data.fail_closed && <TermHint k="trace.failClosed" className="ml-2 font-semibold text-red-700 dark:text-red-300">fail-closed (decided by outage)</TermHint>}
           {e.data.reasons.length > 0 && <ul className="ml-4 list-disc text-neutral-600 dark:text-neutral-400">{e.data.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>}
           {e.data.policy_ids.length > 0 && <p className="text-xs text-neutral-500">policies: {e.data.policy_ids.join(", ")}</p>}
         </Row>
@@ -149,15 +149,15 @@ function EventRow({ item, index, busy, answered, onDecide }: { item: TimelineIte
       return (
         <Row key={index} label="Researcher">
           <KindBadge kind="deterministic" />{" "}
-          <Hint k="trace.candidates" mode="term" className={TERM}><span>
+          <TermHint k="trace.candidates" className={TERM}><span>
             {e.data.candidate_count} authorized candidates → <strong>{e.data.chunks.length ? `${e.data.chunks.length} kept after rerank` : "none relevant enough"}</strong>
-          </span></Hint>
+          </span></TermHint>
           <ul className="mt-2 space-y-1 border-l-2 border-sky-300 pl-3 dark:border-sky-700">
             {e.data.chunks.map((chunk, chunkIndex) => (
               <li key={`${chunk.document_id}-${chunkIndex}`} className="flex flex-wrap gap-x-2 text-neutral-700 dark:text-neutral-300">
                 <span className="break-words">{chunk.title ?? chunk.document_id}</span>
                 {sectionLabel(chunk.section) && <span className="text-neutral-500">{chunk.section}</span>}
-                {chunk.score != null && <Hint k="trace.score" mode="term" className="font-mono text-xs text-neutral-500">{chunk.score.toFixed(3)}</Hint>}
+                {chunk.score != null && <TermHint k="trace.score" className="font-mono text-xs text-neutral-500">{chunk.score.toFixed(3)}</TermHint>}
               </li>
             ))}
           </ul>
@@ -213,7 +213,7 @@ export default function EventTimeline({ items, busy, onDecide }: Props) {
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-neutral-200 bg-white px-4 py-3 text-xs shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
         <strong className="mr-1 text-sm">How to read this turn</strong>
         {(["deterministic", "model", "human"] as const).map((kind) => (
-          <Hint key={kind} k={KIND_HINT[kind]} extra={kind === "model" && offline ? "(Offline stand-in in this mode.)" : undefined} mode="term"><span className={`rounded-full px-2 py-1 font-medium ${KIND_STYLE[kind]}`}>{kind}</span></Hint>
+          <TermHint key={kind} k={KIND_HINT[kind]} extra={kind === "model" && offline ? "(Offline stand-in in this mode.)" : undefined}><span className={`rounded-full px-2 py-1 font-medium ${KIND_STYLE[kind]}`}>{kind}</span></TermHint>
         ))}
         <span className="text-neutral-500">Hover, focus or tap a badge, agent name, or ? for context.</span>
       </div>

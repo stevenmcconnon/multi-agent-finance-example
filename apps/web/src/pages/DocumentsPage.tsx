@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
-import Hint, { TERM } from "@/components/Hint";
+import { ControlHint, TermHint, TERM } from "@/components/Hint";
 import { errorMessage, getMe, getToken, listDocuments } from "@/lib/api";
 import type { Document } from "@/lib/schemas";
 
@@ -48,9 +48,9 @@ export default function DocumentsPage() {
             <thead className="bg-neutral-100 text-left text-xs uppercase text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400">
               <tr>
                 <th className="px-3 py-2">Title</th>
-                <th className="px-3 py-2"><Hint k="documents.form" mode="term" className={TERM}>Form / metadata</Hint></th>
-                <th className="px-3 py-2"><Hint k="documents.version" mode="term" className={TERM}>Version</Hint></th>
-                <th className="px-3 py-2"><Hint k="documents.source" mode="term" className={TERM}>Source</Hint></th>
+                <th className="px-3 py-2"><TermHint k="documents.form" className={TERM}>Form / metadata</TermHint></th>
+                <th className="px-3 py-2"><TermHint k="documents.version" className={TERM}>Version</TermHint></th>
+                <th className="px-3 py-2"><TermHint k="documents.source" className={TERM}>Source</TermHint></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
@@ -60,14 +60,14 @@ export default function DocumentsPage() {
                   <tr key={d.id} className="bg-white dark:bg-neutral-950">
                     <td className="break-words px-3 py-2 font-medium">{d.title}</td>
                     <td className="px-3 py-2">
-                      {form != null && <Hint k="documents.formChip" mode="term" className="mr-2"><span className="rounded bg-blue-100 px-1.5 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-900/50 dark:text-blue-200">{String(form)}</span></Hint>}{" "}
+                      {form != null && <TermHint k="documents.formChip" className="mr-2"><span className="rounded bg-blue-100 px-1.5 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-900/50 dark:text-blue-200">{String(form)}</span></TermHint>}{" "}
                       <span className="text-xs text-neutral-500">
                         {Object.entries(rest).map(([k, v]) => `${k}=${typeof v === "string" ? v : JSON.stringify(v)}`).join(" · ")}
                       </span>
                     </td>
                     <td className="px-3 py-2 font-mono text-xs">{d.version ?? "—"}</td>
                     <td className="px-3 py-2">
-                      <Hint k="documents.open"><a href={d.uri} target="_blank" rel="noreferrer" className="text-blue-700 underline dark:text-blue-300">open</a></Hint>
+                      <ControlHint k="documents.open"><a href={d.uri} target="_blank" rel="noreferrer" className="text-blue-700 underline dark:text-blue-300">open</a></ControlHint>
                     </td>
                   </tr>
                 );

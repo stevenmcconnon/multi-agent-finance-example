@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
-import Hint, { TERM } from "@/components/Hint";
+import { ControlHint, TermHint, TERM } from "@/components/Hint";
 import type { HintKey } from "@/lib/hints";
 import { AUTH_MODE, PERSONAS, clearToken, errorMessage, getConfig, getMe, getToken, switchPersona } from "@/lib/api";
 import { SESSION_EXPIRED, modelName } from "@/lib/present";
@@ -49,14 +49,14 @@ export default function Nav() {
   };
 
   const link = (href: string, label: string, k: HintKey) => (
-    <Hint k={k}><Link
+    <ControlHint k={k}><Link
       to={href}
       className={`rounded px-2 py-1 hover:bg-neutral-200 dark:hover:bg-neutral-800 ${
         pathname.startsWith(href) ? "font-semibold text-neutral-900 dark:text-white" : "text-neutral-600 dark:text-neutral-400"
       }`}
     >
       {label}
-    </Link></Hint>
+    </Link></ControlHint>
   );
 
   return (
@@ -72,23 +72,23 @@ export default function Nav() {
           {me ? (
             <>
               <span>
-                <Hint k="nav.user" mode="term" className={TERM}><span className="font-medium text-neutral-900 dark:text-neutral-100">{me.user_id}</span></Hint>
-                <Hint k="nav.org" mode="term" className="mx-1">@{me.org_slug}</Hint>
+                <TermHint k="nav.user" className={TERM}><span className="font-medium text-neutral-900 dark:text-neutral-100">{me.user_id}</span></TermHint>
+                <TermHint k="nav.org" className="mx-1">@{me.org_slug}</TermHint>
               </span>
               {me.roles.map((r) => (
-                <Hint key={r} k="nav.role" mode="term"><span className="rounded bg-blue-100 px-1.5 py-0.5 text-xs text-blue-800 dark:bg-blue-900/50 dark:text-blue-200">
+                <TermHint key={r} k="nav.role"><span className="rounded bg-blue-100 px-1.5 py-0.5 text-xs text-blue-800 dark:bg-blue-900/50 dark:text-blue-200">
                   {r}
-                </span></Hint>
+                </span></TermHint>
               ))}
               {me.groups.map((g) => (
-                <Hint key={g} k="nav.group" mode="term"><span className="rounded bg-neutral-200 px-1.5 py-0.5 text-xs dark:bg-neutral-800">
+                <TermHint key={g} k="nav.group"><span className="rounded bg-neutral-200 px-1.5 py-0.5 text-xs dark:bg-neutral-800">
                   {g}
-                </span></Hint>
+                </span></TermHint>
               ))}
               {AUTH_MODE === "local" && (
                 // In production: one person, one sign-in (Cognito). In this demo: a persona switcher, because the point
                 // of the demo is to show the same question under different permissions.
-                <Hint k="nav.persona"><select
+                <ControlHint k="nav.persona"><select
                   aria-label="Switch persona"
                   value={me.user_id}
                   onChange={(e) => switchTo(e.target.value as (typeof PERSONAS)[number]["user"])}
@@ -99,28 +99,28 @@ export default function Nav() {
                       {p.user} ({p.role})
                     </option>
                   ))}
-                </select></Hint>
+                </select></ControlHint>
               )}
               {config &&
                 // In production: Planner, Writer and Judge call Claude on Amazon Bedrock.
                 // In this demo: a deterministic stand-in by default, because the local stack runs without cloud credentials.
                 (config.model_backend === "bedrock" ? (
-                  <Hint k="nav.modelsBedrock" mode="term" extra={`Generate: ${modelName(config.models.generate ?? "")}. Verify: ${modelName(config.models.verify ?? "")}.`}><span
+                  <TermHint k="nav.modelsBedrock" extra={`Generate: ${modelName(config.models.generate ?? "")}. Verify: ${modelName(config.models.verify ?? "")}.`}><span
                     className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-800 dark:bg-violet-900/60 dark:text-violet-200"
                   >
                     Models: Claude on Amazon Bedrock
-                  </span></Hint>
+                  </span></TermHint>
                 ) : (
-                  <Hint k="nav.modelsStub" mode="term" extra="Run `make up-bedrock` to use Claude."><span
+                  <TermHint k="nav.modelsStub" extra="Run `make up-bedrock` to use Claude."><span
                     className="rounded-full bg-neutral-200 px-2 py-0.5 text-xs font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
                   >
                     Models: offline stub
-                  </span></Hint>
+                  </span></TermHint>
                 ))}
               {switchError && <span className="text-xs text-red-700 dark:text-red-300">{switchError}</span>}
-              <Hint k="nav.signOut"><button onClick={signOut} className="underline hover:text-neutral-900 dark:hover:text-white">
+              <ControlHint k="nav.signOut"><button onClick={signOut} className="underline hover:text-neutral-900 dark:hover:text-white">
                 Sign out
-              </button></Hint>
+              </button></ControlHint>
             </>
           ) : (
             <span>Not signed in</span>

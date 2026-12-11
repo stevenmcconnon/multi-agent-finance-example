@@ -1,9 +1,9 @@
 // The month-end close screen: URL state, selection, keyboard shortcuts and submitting a decision. Rendering lives in components/close/;
-// loading and retry live in lib/useCloseReview.ts; the rules (triage, counts, wording) live in lib/close.ts.
+// loading and retry live in lib/useCloseReview.ts; the rules live in lib/closeDecision.ts (marks, counts) and lib/close.ts (triage, wording).
 import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
-import Hint from "@/components/Hint";
+import { PassiveHint } from "@/components/Hint";
 import CloseEntryCard from "@/components/close/CloseEntryCard";
 import CloseNotices from "@/components/close/CloseNotices";
 import CloseResult from "@/components/close/CloseResult";
@@ -20,10 +20,8 @@ import SourcePanel from "@/components/close/SourcePanel";
 import { FOCUS } from "@/components/close/styles";
 import SummaryStrip from "@/components/close/SummaryStrip";
 import { decideClose, startClose } from "@/lib/api";
-import {
-  allOpened, approveRemaining, buildDecision, canSubmit, decisionCounts, entryState, isDecided, nextUndecided, periodLabel, postedState, releaseLine, resultBanner,
-  separationBlock, statusPill, summaryCounts, triage, viewOf, type Marks, type Notes, type Source, type SummaryCount,
-} from "@/lib/close";
+import { allOpened, approveRemaining, buildDecision, canSubmit, decisionCounts, isDecided, nextUndecided, separationBlock, type Marks, type Notes } from "@/lib/closeDecision";
+import { entryState, periodLabel, postedState, releaseLine, resultBanner, statusPill, summaryCounts, triage, viewOf, type Source, type SummaryCount } from "@/lib/close";
 import { monthIssue } from "@/lib/periods";
 import { useCloseReview } from "@/lib/useCloseReview";
 import { useStartChoice } from "@/lib/useStartChoice";
@@ -57,7 +55,7 @@ export default function ClosePage() {
     setNotes({});
     setSource(null);
   };
-  const { me, outcome, setOutcome, busy, error, setError, notFound, run, retry } = useCloseReview(thread, reset);
+  const { me, outcome, busy, error, setError, notFound, run, retry } = useCloseReview(thread, reset);
 
   const view = outcome ? viewOf(outcome) : null;
   const pkg = outcome?.status === "awaiting_approval" ? outcome.package : undefined;
@@ -142,20 +140,20 @@ export default function ClosePage() {
     if (!PERIOD.test(period) || !entity.trim()) return setError({ message: "Enter an entity and a period like 2026-11.", retry: false });
     const issue = custom ? monthIssue(period, menu?.generate ?? null) : "";
     if (issue) return setError({ message: issue, retry: false });
-    void run("running", async () => {
-      const o = await startClose(entity.trim(), period);
+    void run("running", () => startClose(entity.trim(), period)).then((o) => {
+      if (!o) return;
       reset();
-      setOutcome(o);
       setParams({ thread: o.thread_id });
     });
   };
-  const submit = () =>
-    void run("deciding", async () => {
-      const d = buildDecision(ids, marks, notes);
-      setOutcome(await decideClose(outcome!.thread_id, d.approved, d.rejected));
+  const submit = () => {
+    const d = buildDecision(ids, marks, notes);
+    void run("deciding", () => decideClose(outcome!.thread_id, d.approved, d.rejected)).then((o) => {
+      if (!o) return;
       reset();
       focusResult();
     });
+  };
 
   const ready = outcome && busy !== "running" && busy !== "loading";
   const meta = (report ?? pkg) ?? null;
@@ -189,7 +187,7 @@ export default function ClosePage() {
 
       {outcome && (
         <details key={outcome.thread_id} className="rounded border border-neutral-200 bg-white text-sm dark:border-neutral-800 dark:bg-neutral-900">
-          <summary className={`cursor-pointer rounded p-3 font-medium ${FOCUS}`}><Hint k="close.startAnother" mode="passive">Start another close</Hint></summary>
+          <summary className={`cursor-pointer rounded p-3 font-medium ${FOCUS}`}><PassiveHint k="close.startAnother">Start another close</PassiveHint></summary>
           <div className="p-3 pt-0">{startForm}</div>
         </details>
       )}

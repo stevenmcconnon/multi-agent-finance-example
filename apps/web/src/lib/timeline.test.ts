@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { TurnEvent as TurnEventSchema, type TurnEvent } from "./schemas.ts";
+import { TurnEvent as TurnEventSchema, type TurnEvent } from "./schemas/index.ts";
 import { groupTimelineItems, timelinePhase } from "./timeline.ts";
 
 const status = (node: string, agent: string, kind: "deterministic" | "model"): TurnEvent => ({

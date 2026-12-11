@@ -1,6 +1,6 @@
 import type { Tone } from "@/lib/close";
 import type { HintKey } from "@/lib/hints";
-import Hint from "./Hint";
+import { PassiveHint, TermHint } from "./Hint";
 
 const TONE: Record<Tone, string> = {
   red: "bg-red-100 text-red-900 dark:bg-red-900/50 dark:text-red-100",
@@ -13,5 +13,6 @@ const TONE: Record<Tone, string> = {
 /** A short status in colour AND words; `hint` explains it on hover or focus (`passive`: hover only, for a chip inside a button). */
 export default function Chip({ tone, children, className = "", hint = null, passive }: { tone: Tone; children: React.ReactNode; className?: string; hint?: HintKey | null; passive?: boolean }) {
   const chip = <span className={`inline-block max-w-full break-words rounded px-1.5 py-0.5 text-xs font-medium ${TONE[tone]} ${className}`}>{children}</span>;
-  return hint ? <Hint k={hint} mode={passive ? "passive" : "term"} className={className.includes("basis-full") ? "basis-full" : ""}>{chip}</Hint> : chip;
+  const Wrap = passive ? PassiveHint : TermHint;
+  return hint ? <Wrap k={hint} className={className.includes("basis-full") ? "basis-full" : ""}>{chip}</Wrap> : chip;
 }

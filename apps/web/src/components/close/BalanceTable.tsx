@@ -1,5 +1,5 @@
 // Account balances before and after, as a responsive table. Display only: the page supplies the rows and what a click opens.
-import Hint, { TERM } from "@/components/Hint";
+import { PassiveHint, TermHint, TERM } from "@/components/Hint";
 import type { HintKey } from "@/lib/hints";
 import DrCr from "./DrCr";
 
@@ -9,9 +9,9 @@ export type BalanceRow = { key: string; label: string; before: number; after: nu
  * name line over a before / after / change line, so a figure never wraps mid-number. The after figure opens its source. */
 export default function BalanceTable({ caption, rows, onAfter }: { caption: string; rows: BalanceRow[]; onAfter?: (row: BalanceRow, el: HTMLButtonElement) => void }) {
   const cell = (head: string) => `flex flex-col px-0 py-0.5 sm:table-cell sm:py-1 sm:text-right ${head}`;
-  const tag = (t: string, k: HintKey) => <span aria-hidden className="text-xs text-neutral-500 sm:hidden"><Hint k={k} mode="passive">{t}</Hint></span>;
+  const tag = (t: string, k: HintKey) => <span aria-hidden className="text-xs text-neutral-500 sm:hidden"><PassiveHint k={k}>{t}</PassiveHint></span>;
   // the header row is screen-reader-only on narrow screens: its hint is a focus stop only where the row is drawn
-  const head = (t: string, k: HintKey) => <><span className="sm:hidden">{t}</span><span className="hidden sm:inline"><Hint k={k} mode="term" className={TERM}>{t}</Hint></span></>;
+  const head = (t: string, k: HintKey) => <><span className="sm:hidden">{t}</span><span className="hidden sm:inline"><TermHint k={k} className={TERM}>{t}</TermHint></span></>;
   return (
     <table className="block w-full text-sm sm:table">
       <caption className="block w-full pb-1 text-left font-medium sm:table-caption">{caption}</caption>

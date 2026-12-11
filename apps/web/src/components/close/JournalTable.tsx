@@ -1,5 +1,5 @@
 // A journal entry as debit/credit columns with totals and balances. Display only: the totals come from lib/money.ts.
-import Hint, { TERM } from "@/components/Hint";
+import { ControlHint, TermHint, TERM } from "@/components/Hint";
 import { lineTotals, usd } from "@/lib/money";
 import type { Balance, JournalLine } from "@/lib/schemas";
 import BalanceTable from "./BalanceTable";
@@ -11,9 +11,9 @@ export default function JournalTable({ lines, balances = [], accounts = {}, onFi
   const t = lineTotals(lines);
   const figure = (cents: number) =>
     cents ? (
-      <Hint k="figure.open"><button onClick={(e) => onFigure(e.currentTarget)} className="rounded font-mono underline decoration-dotted focus-visible:outline-2 focus-visible:outline-blue-600">
+      <ControlHint k="figure.open"><button onClick={(e) => onFigure(e.currentTarget)} className="rounded font-mono underline decoration-dotted focus-visible:outline-2 focus-visible:outline-blue-600">
         {usd(cents)}
-      </button></Hint>
+      </button></ControlHint>
     ) : (
       <span aria-label="none">·</span>
     );
@@ -22,9 +22,9 @@ export default function JournalTable({ lines, balances = [], accounts = {}, onFi
       <table className="w-full table-fixed text-sm">
         <thead className="text-left text-xs uppercase text-neutral-600 dark:text-neutral-400">
           <tr>
-            <th scope="col" className="w-1/2 py-1"><Hint k="journal.account" mode="term" className={TERM}>Account</Hint></th>
-            <th scope="col" className="py-1 text-right"><Hint k="journal.debit" mode="term" className={TERM}>Debit</Hint></th>
-            <th scope="col" className="py-1 text-right"><Hint k="journal.credit" mode="term" className={TERM}>Credit</Hint></th>
+            <th scope="col" className="w-1/2 py-1"><TermHint k="journal.account" className={TERM}>Account</TermHint></th>
+            <th scope="col" className="py-1 text-right"><TermHint k="journal.debit" className={TERM}>Debit</TermHint></th>
+            <th scope="col" className="py-1 text-right"><TermHint k="journal.credit" className={TERM}>Credit</TermHint></th>
           </tr>
         </thead>
         <tbody>
@@ -40,7 +40,7 @@ export default function JournalTable({ lines, balances = [], accounts = {}, onFi
         </tbody>
         <tfoot>
           <tr className="border-t-2 border-neutral-400 font-semibold dark:border-neutral-600">
-            <th scope="row" className="py-1 text-left"><Hint k="journal.total" mode="term" className={TERM}>Total</Hint></th>
+            <th scope="row" className="py-1 text-left"><TermHint k="journal.total" className={TERM}>Total</TermHint></th>
             <td className="py-1 text-right font-mono">{usd(t.debit)}</td>
             <td className="py-1 text-right font-mono">{usd(t.credit)}</td>
           </tr>
@@ -54,7 +54,7 @@ export default function JournalTable({ lines, balances = [], accounts = {}, onFi
         />
       )}
       <p className={`text-sm font-medium ${t.balanced ? "text-green-700 dark:text-green-300" : "text-red-700 dark:text-red-300"}`}>
-        {t.balanced ? <Hint k="journal.balanced" mode="term">✓ Balanced</Hint> : `✗ Out of balance by ${usd(Math.abs(t.debit - t.credit))}`}
+        {t.balanced ? <TermHint k="journal.balanced">✓ Balanced</TermHint> : `✗ Out of balance by ${usd(Math.abs(t.debit - t.credit))}`}
       </p>
     </div>
   );

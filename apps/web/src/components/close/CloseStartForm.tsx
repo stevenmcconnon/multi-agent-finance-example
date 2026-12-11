@@ -1,5 +1,5 @@
 // The entity and month pickers that start a close; typed text when the API has no menu. It holds no state and does not validate: the page does.
-import Hint, { TERM } from "@/components/Hint";
+import { ControlHint, TermHint, TERM } from "@/components/Hint";
 import type { PeriodMenu } from "@/lib/schemas";
 import { labelFor } from "@/lib/periods";
 import { FIELD, FOCUS } from "./styles";
@@ -22,7 +22,7 @@ export default function CloseStartForm({ menu, entity, period, custom, busy, set
   const wait = !!busy || menu === undefined;
   const periods = menu?.entities.find((e) => e.entity === entity)?.periods ?? [];
   const note = custom ? "" : periods.find((p) => p.period === period)?.note;
-  const label = (text: string, k: "close.entity" | "close.period") => <Hint k={k} mode="term" className={TERM}>{text}</Hint>;
+  const label = (text: string, k: "close.entity" | "close.period") => <TermHint k={k} className={TERM}>{text}</TermHint>;
   return (
     <form onSubmit={onSubmit} className="flex flex-wrap items-start gap-2 text-sm">
       {menu === undefined ? (
@@ -58,7 +58,7 @@ export default function CloseStartForm({ menu, entity, period, custom, busy, set
             {custom && menu.generate && (
               <div className="mt-2 space-y-1">
                 <label className="block">
-                  <Hint k="close.generate" mode="term" className={TERM}>Month to generate</Hint>
+                  <TermHint k="close.generate" className={TERM}>Month to generate</TermHint>
                   <input type="month" value={period} min={menu.generate.from} max={menu.generate.to} onChange={(e) => setPeriod(e.target.value)} className={FIELD} />
                 </label>
                 <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">Synthetic books, generated from a fixed seed: the same month always gives the same books.</p>
@@ -67,11 +67,11 @@ export default function CloseStartForm({ menu, entity, period, custom, busy, set
           </div>
         </>
       )}
-      <Hint k={wait ? "common.busy" : "close.run"} disabled={wait} className="mt-5">
+      <ControlHint k={wait ? "common.busy" : "close.run"} disabled={wait} className="mt-5">
         <button disabled={wait} className={`rounded bg-blue-700 px-4 py-1.5 font-medium text-white hover:bg-blue-800 disabled:opacity-50 ${FOCUS}`}>
           {busy === "running" ? "Preparing…" : "Run the close"}
         </button>
-      </Hint>
+      </ControlHint>
     </form>
   );
 }

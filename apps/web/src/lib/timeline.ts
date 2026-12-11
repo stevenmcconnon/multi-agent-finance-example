@@ -1,4 +1,4 @@
-import type { TurnEvent } from "./schemas.ts";
+import type { TurnEvent } from "./schemas/index.ts";
 
 export type TimelinePhase =
   | "guardrail"

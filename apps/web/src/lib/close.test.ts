@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { postedState, decisionCounts, decisionLine, entryState, explanationLines, findingAmount, longDate, nextUndecided, outcomeWords, periodLabel, plural, resultBanner, statusPill, summaryCounts, earlierNotes, entryHeading, explanationNotes, refusalText, releaseLine, accountLabel, accountSource, allOpened, attentionSource, balanceText, approveRemaining, buildDecision, entrySource, evidenceRows, isDecided, readyToSubmit, separationBlock, touchedAccounts, triage, viewOf } from "./close.ts";
+import { postedState, entryState, explanationLines, findingAmount, longDate, outcomeWords, periodLabel, plural, resultBanner, statusPill, summaryCounts, earlierNotes, entryHeading, explanationNotes, refusalText, releaseLine, accountLabel, accountSource, attentionSource, balanceText, entrySource, evidenceRows, touchedAccounts, triage, viewOf } from "./close.ts";
 import { lineTotals } from "./money.ts";
-import { CloseEntry, CloseOutcome, CloseReport, Commentary, type CloseFinding } from "./schemas.ts";
+import { CloseEntry, CloseOutcome, CloseReport, Commentary, type CloseFinding } from "./schemas/index.ts";
 
 const finding = (id: string, treatment: CloseFinding["treatment"], level: CloseFinding["level"] = "info"): CloseFinding => ({
   id, kind: "k", treatment, level, amount_cents: 100, summary: id, evidence: { source: "books_cash", line: { amount_cents: -120000, ref: "CHK-302" } }, flags: [],
@@ -17,32 +17,6 @@ test("triage lists blockers first and never lists a blocker twice", () => {
   const t = triage(v);
   assert.deepEqual(Object.keys(t), ["blockers", "entries", "people", "timing", "explanations"]);
   assert.deepEqual([t.blockers, t.people, t.timing].map((l) => l.map((f) => f.id)), [["b"], ["h"], ["t"]]);
-});
-
-test("approve all remaining waits for every entry to be opened", () => {
-  const ids = ["a", "b"];
-  assert.equal(allOpened(ids, new Set()), false);
-  assert.equal(allOpened(ids, new Set(["a"])), false);
-  assert.equal(allOpened(ids, new Set(["a", "b"])), true);
-  assert.equal(allOpened([], new Set()), true);
-});
-
-test("a rejection needs a note; approve-remaining leaves decided entries alone", () => {
-  const ids = ["a", "b", "c"];
-  const marks = { a: "reject", b: "reject" } as const;
-  const notes = { a: "wrong account", b: "  " };
-  assert.deepEqual([isDecided("a", marks, notes), isDecided("b", marks, notes), isDecided("c", marks, notes)], [true, false, false]);
-  assert.equal(readyToSubmit(ids, marks, notes), false);
-  const next = approveRemaining(ids, marks, notes);
-  assert.deepEqual(next, { a: "reject", b: "approve", c: "approve" });
-  assert.deepEqual(buildDecision(ids, next, notes), { approved: ["b", "c"], rejected: { a: "wrong account" } });
-  assert.equal(readyToSubmit(ids, next, notes), true);
-});
-
-test("the preparer is blocked before the click, with the reason", () => {
-  assert.match(separationBlock("alice", "alice") ?? "", /alice prepared these entries/);
-  assert.equal(separationBlock("carol", "alice"), null);
-  assert.equal(separationBlock(undefined, "alice"), null);
 });
 
 test("evidence rows format cents as money and nest paths", () => {
@@ -183,22 +157,6 @@ test("the four counts read as sentences, the blocker count leads only when it is
   assert.equal(plural(1, "entry", "entries"), "1 entry");
 });
 
-test("the decision line counts only complete decisions", () => {
-  const ids = ["a", "b", "c"];
-  const c = decisionCounts(ids, { a: "approve", b: "reject", c: "reject" }, { b: "wrong", c: " " });
-  assert.deepEqual(c, { total: 3, decided: 2, approved: 1, rejected: 1 });
-  assert.equal(decisionLine(c), "2 of 3 decided · 1 approved · 1 rejected");
-  assert.equal(decisionLine(decisionCounts(ids, {}, {})), "0 of 3 decided");
-});
-
-test("the next undecided entry wraps round and never returns the current one", () => {
-  const ids = ["a", "b", "c"];
-  assert.equal(nextUndecided(ids, 0, { a: "approve" }, {}), "b");
-  assert.equal(nextUndecided(ids, 2, { c: "approve", a: "approve" }, {}), "b");
-  assert.equal(nextUndecided(ids, 0, { a: "approve", b: "approve", c: "approve" }, {}), null);
-  assert.equal(nextUndecided(["a"], 0, {}, {}), null);
-});
-
 test("an entry's chip says opened or not, then the decision", () => {
   const opened = new Set(["b"]);
   assert.equal(entryState("a", opened, {}, {}).label, "Not opened");
@@ -255,15 +213,6 @@ test("postedState reads the ledger's answer for an entry of a finished close", (
   assert.equal(postedState(report, "b").label, "Refused");
   assert.equal(postedState(report, "c").label, "Not posted: still a draft");
   assert.equal(postedState(undefined, "a").tone, "amber");
-});
-
-test("an empty package can be confirmed at once; a non-empty one still needs every entry decided", async () => {
-  const { canSubmit } = await import("./close.ts");
-  assert.equal(canSubmit([], {}, {}), true);
-  assert.deepEqual(buildDecision([], {}, {}), { approved: [], rejected: {} });
-  assert.equal(canSubmit(["a"], {}, {}), false);
-  assert.equal(canSubmit(["a"], { a: "approve" }, {}), true);
-  assert.equal(readyToSubmit([], {}, {}), false);
 });
 
 test("the decision refusal codes read in plain words", () => {

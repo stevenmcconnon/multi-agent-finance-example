@@ -3,7 +3,7 @@ import { FOCUS } from "./styles";
 import type { SummaryCount, Tone } from "@/lib/close";
 import type { HintKey } from "@/lib/hints";
 import Chip from "@/components/Chip";
-import Hint from "@/components/Hint";
+import { ControlHint, TermHint } from "@/components/Hint";
 import type { BooksSource } from "@/lib/schemas";
 
 const STATUS: Record<Tone, HintKey> = { red: "status.red", amber: "status.amber", green: "status.green", blue: "status.blue", neutral: "status.neutral" };
@@ -23,8 +23,8 @@ export default function SummaryStrip({ heading, pill, preparedBy, synthetic, cou
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 className="text-lg font-semibold">{heading}</h2>
         <Chip tone={pill.tone} hint={STATUS[pill.tone]} className="text-sm">{pill.label}</Chip>
-        {synthetic && <Hint k="books.synthetic" mode="term" extra={`${synthetic.note} ${synthetic.seed ? `Seed: ${synthetic.seed}.` : ""}`.trim()}><Chip tone="amber">Synthetic books</Chip></Hint>}
-        {preparedBy && <Hint k="summary.preparedBy" mode="term" className="text-sm text-neutral-600 dark:text-neutral-400">Prepared by {preparedBy}</Hint>}
+        {synthetic && <TermHint k="books.synthetic" extra={`${synthetic.note} ${synthetic.seed ? `Seed: ${synthetic.seed}.` : ""}`.trim()}><Chip tone="amber">Synthetic books</Chip></TermHint>}
+        {preparedBy && <TermHint k="summary.preparedBy" className="text-sm text-neutral-600 dark:text-neutral-400">Prepared by {preparedBy}</TermHint>}
       </div>
       <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
         {counts.map((c) => {
@@ -34,9 +34,9 @@ export default function SummaryStrip({ heading, pill, preparedBy, synthetic, cou
               {c.key === "blockers" && c.n === 0 ? (
                 <span className="text-neutral-500">✓ {c.text}</span>
               ) : (
-                <Hint k="summary.jump"><button onClick={() => onJump(c.key)} className={`rounded underline decoration-dotted underline-offset-2 ${blocker ? "font-semibold text-red-800 dark:text-red-200" : ""} ${FOCUS}`}>
+                <ControlHint k="summary.jump"><button onClick={() => onJump(c.key)} className={`rounded underline decoration-dotted underline-offset-2 ${blocker ? "font-semibold text-red-800 dark:text-red-200" : ""} ${FOCUS}`}>
                   {c.text}
-                </button></Hint>
+                </button></ControlHint>
               )}
             </li>
           );

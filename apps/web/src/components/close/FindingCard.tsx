@@ -1,6 +1,6 @@
 // One finding (blocker, needs a person or timing item) with its level, guardrails and amount. Display only: opening a source is the page's job.
 import Chip from "@/components/Chip";
-import Hint from "@/components/Hint";
+import { ControlHint } from "@/components/Hint";
 import type { HintKey } from "@/lib/hints";
 import { findingAmount, findingSource, LEVEL_LABEL, type Source, type Tone } from "@/lib/close";
 import type { CloseFinding } from "@/lib/schemas";
@@ -22,9 +22,9 @@ export default function FindingCard({ finding: f, onShow }: { finding: CloseFind
         <LookChip title={f.kind.replaceAll("_", " ")} attention={f.attention} onShow={onShow} />
       </p>
       <p className="font-medium">
-        <Hint k="figure.open"><button onClick={(e) => onShow(findingSource(f), e.currentTarget)} className={`rounded font-mono underline decoration-dotted ${FOCUS}`}>
+        <ControlHint k="figure.open"><button onClick={(e) => onShow(findingSource(f), e.currentTarget)} className={`rounded font-mono underline decoration-dotted ${FOCUS}`}>
           {a.amount}
-        </button></Hint>{" "}
+        </button></ControlHint>{" "}
         {a.words}
       </p>
       <p className="break-words text-neutral-700 dark:text-neutral-300">{f.summary}</p>

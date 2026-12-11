@@ -1,6 +1,6 @@
 // One variance explanation, with numbered source markers, or a "Withheld" notice when verification failed. Display only: it never edits the text.
 import Chip from "@/components/Chip";
-import Hint from "@/components/Hint";
+import { ControlHint } from "@/components/Hint";
 import { accountLabel, commentarySource, explanationLines, explanationNotes, type Source } from "@/lib/close";
 import type { Commentary } from "@/lib/schemas";
 import LookChip from "./LookChip";
@@ -21,9 +21,9 @@ export default function ExplanationCard({ commentary: c, accounts, onShow }: { c
             <li key={i} className="break-words">
               {l.text}
               {l.markers.map((n) => (
-                <Hint key={n} k="explanation.marker"><button aria-label={`Open source ${n}`} onClick={(e) => onShow(commentarySource(c, accounts, n), e.currentTarget)} className={`ml-1 rounded px-0.5 text-blue-800 underline dark:text-blue-300 ${FOCUS}`}>
+                <ControlHint key={n} k="explanation.marker"><button aria-label={`Open source ${n}`} onClick={(e) => onShow(commentarySource(c, accounts, n), e.currentTarget)} className={`ml-1 rounded px-0.5 text-blue-800 underline dark:text-blue-300 ${FOCUS}`}>
                   [{n}]
-                </button></Hint>
+                </button></ControlHint>
               ))}
             </li>
           ))}
@@ -36,9 +36,9 @@ export default function ExplanationCard({ commentary: c, accounts, onShow }: { c
       {explanationNotes(c).map((n) => (
         <Remembered key={`${n.period}-${n.quote}`} {...n} />
       ))}
-      <Hint k="explanation.sources"><button onClick={(e) => onShow(commentarySource(c, accounts), e.currentTarget)} className={`rounded text-xs underline ${FOCUS}`}>
+      <ControlHint k="explanation.sources"><button onClick={(e) => onShow(commentarySource(c, accounts), e.currentTarget)} className={`rounded text-xs underline ${FOCUS}`}>
         Sources ({c.citations.length})
-      </button></Hint>
+      </button></ControlHint>
     </li>
   );
 }

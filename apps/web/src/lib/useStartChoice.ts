@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { getPeriods, getToken } from "./api";
 import { DEFAULT_PERIOD, pickEntity, pickPeriod } from "./periods";
-import type { PeriodMenu } from "./schemas";
+import type { PeriodMenu } from "./schemas/index.ts";
 
 /** menu: undefined while loading, null when the API has no menu (the form then takes typed text). `custom` = a generated month is chosen. */
 export function useStartChoice() {

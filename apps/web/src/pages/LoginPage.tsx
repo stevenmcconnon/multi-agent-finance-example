@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from "react-router-dom";
 import { useState } from "react";
-import Hint, { TERM } from "@/components/Hint";
+import { TermHint, TERM } from "@/components/Hint";
 import { AUTH_MODE, PERSONAS, devToken, errorMessage, setToken } from "@/lib/api";
 import { startLogin } from "@/lib/auth";
 
@@ -34,7 +34,7 @@ export default function LoginPage() {
       {notice && !error && <p className="rounded border border-neutral-300 bg-neutral-100 p-3 text-sm dark:border-neutral-700 dark:bg-neutral-900">{notice}</p>}
       {AUTH_MODE === "local" ? (
         <div className="space-y-2">
-          <p className="text-xs uppercase tracking-wide text-neutral-500"><Hint k="login.dev" mode="term" className={TERM}>Dev identities (local mode)</Hint></p>
+          <p className="text-xs uppercase tracking-wide text-neutral-500"><TermHint k="login.dev" className={TERM}>Dev identities (local mode)</TermHint></p>
           {PERSONAS.map((i) => (
             <button
               key={i.user}

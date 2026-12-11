@@ -1,6 +1,6 @@
 // Pure rules for choosing an entity and month: the default month, the range check and the label. No fetching and no React.
 import { periodLabel } from "./close.ts";
-import type { PeriodMenu } from "./schemas.ts";
+import type { PeriodMenu } from "./schemas/index.ts";
 
 export const DEFAULT_PERIOD = "2026-11";
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;

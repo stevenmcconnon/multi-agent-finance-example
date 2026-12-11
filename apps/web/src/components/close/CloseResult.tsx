@@ -1,7 +1,7 @@
 // The outcome banner after a decision: what posted, what was refused, what carries forward and the balances after posting.
 // Display only: the page supplies the report and handles opening sources.
 import Chip from "@/components/Chip";
-import Hint from "@/components/Hint";
+import { TermHint } from "@/components/Hint";
 import { accountLabel, accountSource, outcomeWords, refusalText, touchedAccounts, type Source, type Tone } from "@/lib/close";
 import type { CloseReport } from "@/lib/schemas";
 import BalanceTable from "./BalanceTable";
@@ -35,7 +35,7 @@ export default function CloseResult({ report, banner, accounts, bannerRef, onSho
       )}
       {report.carried_forward.length > 0 && (
         <div className="text-sm">
-          <p className="font-medium"><Hint k="result.carried" mode="term">Carried forward to a person</Hint></p>
+          <p className="font-medium"><TermHint k="result.carried">Carried forward to a person</TermHint></p>
           <ul className="ml-4 list-disc">{report.carried_forward.map((c) => <li key={c} className="break-words">{c}</li>)}</ul>
         </div>
       )}
@@ -47,7 +47,7 @@ export default function CloseResult({ report, banner, accounts, bannerRef, onSho
             rows={touched.map((a) => ({ key: a, label: accountLabel(a, accounts), before: report.unadjusted_trial_balance[a] ?? 0, after: report.adjusted_trial_balance[a] ?? 0 }))}
             onAfter={(r, el) => onShow(accountSource(r.key, report.entries, r.before, r.after), el)}
           />
-          <p className="text-sm"><Hint k={report.trial_balance_sums_to_zero ? "trial.zero" : "trial.notZero"} mode="term">{report.trial_balance_sums_to_zero ? "✓ The trial balance sums to zero." : "✗ The trial balance does not sum to zero."}</Hint></p>
+          <p className="text-sm"><TermHint k={report.trial_balance_sums_to_zero ? "trial.zero" : "trial.notZero"}>{report.trial_balance_sums_to_zero ? "✓ The trial balance sums to zero." : "✗ The trial balance does not sum to zero."}</TermHint></p>
         </>
       )}
       {report.reason && report.status !== "closed" && <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">Ledger reason: {refusalText(report.reason)}</p>}
