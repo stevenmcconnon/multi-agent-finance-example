@@ -1,0 +1,86 @@
+{
+ "book_opening_cents": 5000000,
+ "bank_opening_cents": 5000000,
+ "book": [
+  {
+   "date": "2026-11-03",
+   "amount_cents": 1200000,
+   "ref": "DEP-101",
+   "memo": "Customer payments"
+  },
+  {
+   "date": "2026-11-04",
+   "amount_cents": -360000,
+   "ref": "ACH-201",
+   "memo": "Draftline annual design license"
+  },
+  {
+   "date": "2026-11-10",
+   "amount_cents": -400000,
+   "ref": "ACH-202",
+   "memo": "Office rent"
+  },
+  {
+   "date": "2026-11-14",
+   "amount_cents": -153000,
+   "ref": "CHK-301",
+   "memo": "Baker Supply"
+  },
+  {
+   "date": "2026-11-20",
+   "amount_cents": 800000,
+   "ref": "DEP-102",
+   "memo": "Customer payments"
+  },
+  {
+   "date": "2026-11-26",
+   "amount_cents": -120000,
+   "ref": "CHK-302",
+   "memo": "Harbor Print"
+  },
+  {
+   "date": "2026-11-30",
+   "amount_cents": 450000,
+   "ref": "DEP-103",
+   "memo": "Customer payments"
+  }
+ ],
+ "bank": [
+  {
+   "date": "2026-11-03",
+   "amount_cents": 1200000,
+   "ref": "DEP-101",
+   "memo": "Deposit"
+  },
+  {
+   "date": "2026-11-05",
+   "amount_cents": -360000,
+   "ref": "ACH-201",
+   "memo": "ACH Draftline"
+  },
+  {
+   "date": "2026-11-10",
+   "amount_cents": -400000,
+   "ref": "ACH-202",
+   "memo": "ACH rent"
+  },
+  {
+   "date": "2026-11-17",
+   "amount_cents": -135000,
+   "ref": "CHK-301",
+   "memo": "Check 301"
+  },
+  {
+   "date": "2026-11-21",
+   "amount_cents": 800000,
+   "ref": "DEP-102",
+   "memo": "Deposit"
+  },
+  {
+   "date": "2026-11-30",
+   "amount_cents": -3500,
+   "ref": null,
+   "memo": "Monthly service fee"
+  }
+ ]
+}

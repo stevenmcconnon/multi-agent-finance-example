@@ -1,0 +1,10 @@
+[package]
+name = "recon"
+version = "0.1.0"
+edition = "2021"
+description = "Bank reconciliation: a Rust port of finance_agents.close.checks.reconcile_bank"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

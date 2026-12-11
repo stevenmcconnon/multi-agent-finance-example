@@ -1,0 +1,39 @@
+{
+ "matched": 4,
+ "outstanding_checks": [
+  {
+   "date": "2026-11-26",
+   "amount_cents": -120000,
+   "ref": "CHK-302",
+   "memo": "Harbor Print"
+  }
+ ],
+ "deposits_in_transit": [
+  {
+   "date": "2026-11-30",
+   "amount_cents": 450000,
+   "ref": "DEP-103",
+   "memo": "Customer payments"
+  }
+ ],
+ "bank_only": [
+  {
+   "date": "2026-11-30",
+   "amount_cents": -3500,
+   "ref": null,
+   "memo": "Monthly service fee"
+  }
+ ],
+ "mismatches": [
+  {
+   "ref": "CHK-301",
+   "book_cents": -153000,
+   "bank_cents": -135000
+  }
+ ],
+ "book_balance_cents": 6417000,
+ "bank_balance_cents": 6101500,
+ "adjusted_book_cents": 6431500,
+ "adjusted_bank_cents": 6431500,
+ "unexplained_cents": 0
+}
