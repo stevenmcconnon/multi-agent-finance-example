@@ -76,6 +76,7 @@ from .protocol import (
     TASK_NOT_FOUND,
     UNSUPPORTED_OPERATION,
     ApproveInput,
+    GetTaskInput,
     RpcError,
     RunInput,
     agent_card,
@@ -109,6 +110,7 @@ def build_app(*, resolve: Resolver = resolve_principal) -> FastAPI:
                 tid = uuid.uuid4().hex
                 owners[tid] = principal.org_id
                 # checkpointer: this process's MemorySaver (no lifespan calls startup()); table in close/wiring.py
+                # what a start does with a thread that already exists: the `start_close` state table in close/service.py
                 return task_from_outcome(await service.start_close(principal, run.entity, run.period, tid))
             approval = ApproveInput(**data)
             owned(approval.taskId, principal)
@@ -138,7 +140,11 @@ def build_app(*, resolve: Resolver = resolve_principal) -> FastAPI:
             raise RpcError(INSUFFICIENT_SCOPE, f"insufficient_scope: {need}", status=403, scope=need)
         if method == "message/send":
             return await send(principal, data)
-        task_id = str(params.get("id", ""))
+        try:
+            # validated before any lookup: a bad id is invalid params, never "not found"
+            task_id = GetTaskInput.model_validate(params).id
+        except ValidationError:
+            raise RpcError(INVALID_PARAMS, "tasks/get needs params {id} and nothing else") from None
         owned(task_id, principal)
         return task_from_outcome(await service.status(principal, task_id))
 

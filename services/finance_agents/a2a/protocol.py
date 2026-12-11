@@ -106,6 +106,13 @@ class ApproveInput(BaseModel):
     rejected: dict[EntryId, Note] = Field(default_factory=dict, max_length=MAX_DECISIONS)
 
 
+class GetTaskInput(BaseModel):
+    """`tasks/get` params: one bounded id and nothing else, so it is refused like the run and approval inputs are."""
+
+    model_config = ConfigDict(extra="forbid")
+    id: Identifier
+
+
 class RpcError(Exception):
     def __init__(self, code: int, message: str, status: int = 200, scope: str | None = None) -> None:
         self.code, self.message, self.status, self.scope = code, message, status, scope

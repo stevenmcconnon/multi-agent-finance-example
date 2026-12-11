@@ -269,3 +269,17 @@ async def test_an_oversized_body_is_413_before_it_is_parsed(client):
 
     assert (await client.post("/a2a/rpc", headers=headers, content=chunks())).status_code == 413
     await _still_waiting(client, tid)
+
+
+async def test_tasks_get_params_are_bounded_like_every_other_input_and_nothing_is_looked_up(client, monkeypatch):
+    looked_up = []
+
+    async def status(principal, task_id):
+        looked_up.append(task_id)
+
+    monkeypatch.setattr("finance_agents.close.service.status", status)
+    bad = [{"id": ["task"]}, {"id": "x" * 500}, {"id": "../etc"}, {"id": "t1", "ignored": "field"}, {}, {"id": 7}]
+    for params in bad:
+        r = await rpc(client, token(scope="close:read"), "tasks/get", params)
+        assert r.status_code == 200 and r.json()["error"]["code"] == -32602, params
+    assert looked_up == []
