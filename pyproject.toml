@@ -38,6 +38,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+ml = ["scikit-learn>=1.5"]  # optional: the attention ranking's second scorer; the close runs without it
+studio = ["langgraph-cli[inmem]>=0.5"]  # optional: `make studio` runs LangGraph Studio's local server
 evals = ["ragas>=0.2", "deepeval>=1.0", "datasets>=2.20"]
 dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "ruff>=0.6", "mypy>=1.11", "testcontainers[postgres]>=4.8", "fakeredis>=2.24"]
 

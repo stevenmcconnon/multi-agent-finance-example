@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     bedrock_verifier_model: str = "us.anthropic.claude-haiku-5-5"
     bedrock_embedding_model: str = "amazon.titan-embed-text-v2:0"
     bedrock_rerank_model: str = "cohere.rerank-v3-5:0"
+    # Dollars per million tokens, by model id: {"<model id>": {"input": x, "output": y}}. Empty = unset, and a cost is
+    # then omitted from usage rows, never reported as 0. The operator fills these from the provider's current price
+    # sheet (env MODEL_PRICE_USD_PER_MILLION_TOKENS as JSON); this repo does not hard-code prices it cannot verify.
+    model_price_usd_per_million_tokens: dict[str, dict[str, float]] = {}
     hr_embed_backend: str = "fastembed"
     hr_rerank_backend: str = "fastembed"
 
@@ -40,6 +44,11 @@ class Settings(BaseSettings):
     otel_exporter_otlp_endpoint: str = "http://localhost:4318"
     otel_service_name: str = "multi-agent-finance-api"
     phoenix_collector_endpoint: str = "http://localhost:6006"
+
+    # LangSmith, a second, opt-in trace sink (observability/langsmith_tracing.py). Off unless BOTH are set.
+    langsmith_tracing: bool = False
+    langsmith_api_key: str = ""
+    langsmith_project: str = "multi-agent-finance"
 
     hr_turn_token_budget: int = 40000
     hr_rerank_min_score: float | None = None  # overrides the reranker's own floor (its score scale differs per backend)
@@ -61,6 +70,28 @@ class Settings(BaseSettings):
         return v
 
     hr_rate_limit_per_minute: int = 30
+
+    # Month-end close (docs/CLOSE.md). Empty ledger URL = the in-process ledger; "rust" needs `make recon`.
+    hr_ledger_url: str = ""
+    hr_ledger_resource: str = "http://localhost:8090"  # the ledger's OAuth resource identifier (token audience)
+    hr_recon_engine: str = "python"  # python | rust
+    hr_recon_bin: str = "services/recon-rs/target/release/recon"
+    hr_mcp_resource: str = "http://localhost:8765"  # this MCP server's OAuth resource identifier
+    # Attention ranking (close/anomaly.py, ADR 0013): baseline | isolation_forest | off. Empty = the measured default,
+    # isolation_forest, which needs the optional `ml` extra; without it there is no score and a note, never an error.
+    hr_attention_scorer: str = ""
+    # Where the close's `search_documents` reads the finance policies (close/policies.py, ADR 0017): offline = the
+    # in-code keyword adapter, database = the hybrid retriever over the `policies` source (`ingest.cli policies`).
+    hr_policy_retriever: str = "offline"
+    # Agent-version rollout table (close/versions.py, ADR 0016), JSON:
+    # {"percent": {"v2": 20}, "pins": {"<org id>": "v1"}, "kill_switch": false}. Empty = no experiment.
+    hr_close_rollout: str = ""
+    # Close memory (close/memory.py, ADR 0015): "postgres" stores what controllers decided in `close_memory`;
+    # anything else keeps it in this process only.
+    hr_close_memory: str = ""
+    # Close event intake (events/, ADR 0014): the SQS queue URLs `events serve` and `events redrive` use. Empty = unset.
+    hr_events_queue_url: str = ""
+    hr_events_dlq_url: str = ""
 
 
 settings = Settings()

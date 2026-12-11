@@ -12,3 +12,4 @@ dist/
 .ruff_cache/
 data/
 .DS_Store
+.langgraph_api/
