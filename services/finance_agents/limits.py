@@ -46,7 +46,12 @@ class BodyLimitMiddleware:
          `BodyTooLarge`, because a framework reading the body would turn the exception into a 400 before this class
          could answer; `send` is then muted so the application's own response cannot follow the 413 on the wire.
     If the application had already started its response, the 413 is not written (the status is on the wire) and the
-    exception ends the request."""
+    exception ends the request.
+
+    Tests: the chunked-body path (no `Content-Length`, so the running count must catch it) is exercised by
+    `tests/test_api.py::test_an_oversized_body_is_413_declared_or_streamed` (the `/chat` route) and
+    `tests/test_a2a.py::test_an_oversized_body_is_413_before_it_is_parsed` (the `/a2a/rpc` route, which then
+    checks the waiting task is untouched)."""
 
     def __init__(self, app: ASGIApp, limit: int = MAX_BODY_BYTES) -> None:
         self.app, self.limit = app, limit

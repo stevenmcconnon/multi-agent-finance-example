@@ -29,7 +29,7 @@ resolved from `principals` / `group_members` in Postgres** through `authz/group_
 outside `viewer | analyst | admin`. The `Principal` is a Pydantic object the graph carries in state; no node
 reads identity from the question. `identity.check_config()` runs at startup and refuses `HR_MODE=aws` with
 `HR_JWT_MODE=local` or the default secret, so the dev-token door cannot ship by accident. Tests:
-`tests/test_identity.py` (`test_cognito_token_groups_are_only_a_hint`, `test_local_missing_exp_rejected`,
+`tests/test_identity_cognito.py` and `tests/test_identity_local.py` (`test_cognito_token_groups_are_only_a_hint`, `test_local_missing_exp_rejected`,
 `test_cognito_missing_exp_rejected`, `test_cognito_wrong_key_rejected`, `test_check_config_refuses_aws_with_local_jwt`),
 `tests/test_api.py::test_aws_mode_on_local_identity_defaults_refuses_to_boot`, `tests/test_authz.py::test_prompt_cannot_grant_roles`,
 `evals/rag/datasets/permission_leak.jsonl` case `bob-prompt-injection`.

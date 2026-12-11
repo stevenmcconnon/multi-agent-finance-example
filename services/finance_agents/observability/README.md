@@ -88,7 +88,7 @@ In this demo: token counts are estimates offline (four characters a token, flagg
 - `/metrics` and `/healthz` are excluded from metrics and from traces, so health checks do not bury the agent turns.
 - Phoenix (http://localhost:6006) files traces under the project `multi-agent-finance`. The trace list focuses on API requests, agent turns, graph nodes, and guarded TOOL calls.
 - SQL spans are intentionally disabled. Instrumenting every statement in a streamed turn produced separate top-level traces that buried the agent workflow without adding useful demo context.
-- Tests set `OTEL_SDK_DISABLED=true` (`tests/conftest.py`); the close monitoring tests build their own provider (`tests/test_close_observability.py`).
+- Tests set `OTEL_SDK_DISABLED=true` (`tests/conftest.py`); the close monitoring tests build their own provider (`tests/test_close_tracing.py`, `tests/test_close_metrics.py`).
 - Metric labels are small fixed sets, never an entity, organization or thread id.
 - Usage rows and labels carry no prompt or reply text (`tests/test_usage_telemetry.py`).
 

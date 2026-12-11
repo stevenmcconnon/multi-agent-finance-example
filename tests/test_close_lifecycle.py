@@ -1,4 +1,4 @@
-"""Close graph lifecycle: a full run, rejection, retry of a started thread, failed runs and org isolation."""
+"""Close graph lifecycle: a full run, rejection, retry of a started thread, crash resume, failed runs, org isolation."""
 
 # ruff: noqa: F401, F811  (fixtures imported from the helper module: the import is the registration)
 
@@ -168,3 +168,23 @@ async def test_another_org_can_neither_read_nor_restart_a_thread():
         await service.status(stranger, "t1")
     with pytest.raises(PermissionError):
         await service.start_close(stranger, ENTITY, PERIOD, "t1")
+
+
+async def test_start_close_after_a_crash_resumes_to_the_same_package(monkeypatch):
+    setup()
+    clean = (await service.start_close(ALICE, ENTITY, PERIOD, "ok"))["package"]
+
+    setup()
+    real, calls = graph.Analyst.review, {"n": 0}
+
+    async def once_broken(self, state):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("worker died")
+        return await real(self, state)
+
+    monkeypatch.setattr(graph.Analyst, "review", once_broken)
+    with pytest.raises(RuntimeError):
+        await service.start_close(ALICE, ENTITY, PERIOD, "retry")
+    out = await service.start_close(ALICE, ENTITY, PERIOD, "retry")
+    assert out["status"] == "awaiting_approval" and out["package"] == clean

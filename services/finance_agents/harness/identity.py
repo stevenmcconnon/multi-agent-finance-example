@@ -10,6 +10,18 @@ Who the caller IS comes from the token; what they MAY do comes from the database
 token groups are a hint only. `exp` is required in both modes. Any failure raises InvalidToken; callers
 turn that into 401 with a fixed message; an infrastructure failure's detail is logged here, never raised.
 Nothing here reads the prompt. Claim layout: docs/CONTRACTS.md "JWT".
+
+What each mode checks (decode_claims, then identity_from_claims):
+
+| Check                 | local token (HR_JWT_MODE=local)         | Cognito access token (HR_JWT_MODE=cognito)        |
+|-----------------------|-----------------------------------------|---------------------------------------------------|
+| issuer `iss`          | must equal LOCAL_ISSUER                 | must equal the user pool URL (region, pool id)    |
+| signature, algorithm  | HS256 with the shared HR_JWT_SECRET     | RS256 against the pool's key set (JWKS, by `kid`) |
+| audience `aud`        | required only when the caller names one | not checked; `client_id` must be the app client   |
+| `token_use`, scope    | neither is checked                      | `token_use` is `access`; scope has `api/access`   |
+| expiry `exp`          | required                                | required                                          |
+| user, organization    | `sub` claim, `org` claim (slug)         | `username`, the one `org:<slug>` group            |
+| groups and roles      | the database, never the token           | the database; token groups are a hint only        |
 """
 
 from __future__ import annotations

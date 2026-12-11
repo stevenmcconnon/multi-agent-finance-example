@@ -30,7 +30,7 @@ The L5 Harness: who the caller is, which tools exist, and the one guarded door e
 - A tool that exceeds `ToolSpec.timeout_seconds` is cancelled, retried under the transient-error policy, and
   returned as a failed `ToolResult`; it never pins the turn (`test_hung_tool_times_out_is_retried_and_reported`).
 - An unexpected exception becomes a stable code and a fixed message for the client (`tool_unavailable`, `tool_timeout`, `model_call_failed`, `tool_failed`; the filing stream adds `turn_failed`). The exception text goes only to the server log and the `tool.call` audit row (redacted). Business refusals pass through unchanged. A ledger outage shows as `tool_unavailable`, not a ledger-specific code (`tests/test_public_errors.py`).
-- Token groups are a hint; the database decides roles. `HR_MODE=aws` refuses local JWT mode (`tests/test_identity.py`). Cognito mode is tested with locally generated keys and has not been run against a live user pool.
+- Token groups are a hint; the database decides roles. `HR_MODE=aws` refuses local JWT mode (`tests/test_identity_cognito.py`). Cognito mode is tested with locally generated keys and has not been run against a live user pool.
 - A hidden tool is UX only; Cedar inside `run_tool` is the enforcement (`test_specs_for_hides_tools_by_role`).
 
 ## Read next

@@ -32,6 +32,13 @@ const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/; // mirrors PERIOD_PATTERN in close/boo
 const SECTION_ID: Record<SummaryCount["key"], string> = { blockers: "sec-blockers", entries: "sec-entries", people: "sec-people", timing: "sec-timing" };
 const editable = (t: EventTarget | null) => t instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName);
 
+// State flow, one step per owner:
+//   URL `?thread=` and the signed-in persona -> lib/useCloseReview.ts reloads on a thread or `hr-persona` change;
+//   atomic load -> lib/closeFlow.ts applies identity and package together, and lib/latestOnly.ts drops a stale load;
+//   local decision marks and notes -> this page's state, with the rules in lib/closeDecision.ts (nothing is sent yet);
+//   atomic submit -> `run("deciding", ...)` in the same closeFlow, which replaces the package with the report;
+//   focus moves to the result -> `reset()` clears the marks, then lib/useFocusRequest.ts focuses the result banner.
+// The entity and month a new close starts from are lib/useStartChoice.ts.
 export default function ClosePage() {
   const [params, setParams] = useSearchParams();
   const thread = params.get("thread");

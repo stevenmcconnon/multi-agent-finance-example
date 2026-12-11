@@ -141,7 +141,7 @@ async def start_close(
 
     Tests: tests/test_close_lifecycle.py `test_starting_a_thread_twice_returns_the_same_run` (second row) and
     `test_a_refused_start_does_not_hold_the_period_for_the_next_caller` (fourth row);
-    tests/test_close_observability.py `test_start_close_after_a_crash_resumes_to_the_same_package` (third row).
+    tests/test_close_lifecycle.py `test_start_close_after_a_crash_resumes_to_the_same_package` (third row).
     A caller from another organization gets `PermissionError` in every case."""
     snap = await _snapshot(principal, thread_id)
     if snap.values and not _midrun(snap):

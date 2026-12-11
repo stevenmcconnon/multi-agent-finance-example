@@ -130,8 +130,10 @@ async def plan(state: TurnState) -> dict[str, Any]:
     if state["understood"]["intent"] == "action" and (
         refused := Researcher(_reg(), Approver()).door_calls(state["question"], offered)
     ):
-        # The door refuses, never the menu: the request still reaches run_tool, whose Cedar check says no.
-        # Worked example (hidden menu -> Cedar refusal): filing_assistant/agents/actions.py.
+        # The door refuses, never the menu, in three steps: (1) the write tool is hidden from the model's menu for
+        # this role; (2) `door_calls` rebuilds the call deterministically from the request, not from the model;
+        # (3) run_tool asks Cedar, which refuses it, and the refusal is audited.
+        # Worked example with the viewer's wording: filing_assistant/agents/actions.py.
         calls = refused
         roles = principal_of(state).roles
         events.append(
