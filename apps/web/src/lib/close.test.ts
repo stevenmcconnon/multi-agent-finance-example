@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { postedState, entryState, explanationLines, findingAmount, longDate, outcomeWords, periodLabel, plural, resultBanner, statusPill, summaryCounts, earlierNotes, entryHeading, explanationNotes, refusalText, releaseLine, triage, viewOf } from "./close.ts";
+import { periodBadge } from "./closeGate.ts";
+import { isMasked, postedState, entryState, explanationLines, findingAmount, longDate, outcomeWords, periodLabel, plural, resultBanner, statusPill, summaryCounts, earlierNotes, entryHeading, explanationNotes, refusalText, releaseLine, triage, viewOf } from "./close.ts";
 import { lineTotals } from "./money.ts";
 import { CloseEntry, CloseOutcome, CloseReport, Commentary, type CloseFinding } from "./schemas/index.ts";
 
@@ -98,18 +99,24 @@ test("the year-end refusal is explained in plain words, other reasons pass throu
 });
 
 // ---- the summary, the bar, the rows ----
-test("the status pill leads with a blocker and tells the preparer to wait", () => {
-  assert.deepEqual(statusPill("awaiting_approval", 0, false), { label: "Waiting for your approval", tone: "blue" });
-  assert.equal(statusPill("awaiting_approval", 0, true).label, "Waiting for another approver");
-  assert.equal(statusPill("awaiting_approval", 2, true).label, "Blocked");
-  assert.deepEqual([statusPill("closed", 0, false).label, statusPill("open", 0, false).label, statusPill("failed", 0, false).label, statusPill("blocked", 0, false).label], ["Closed", "Open — needs attention", "Failed", "Blocked"]);
+test("the status pill uses the month list's words and leads with a blocker", () => {
+  assert.deepEqual(statusPill("awaiting_approval", 0), { label: "Awaiting approval", tone: "blue" });
+  assert.equal(statusPill("awaiting_approval", 2).label, "Blocked");
+  assert.deepEqual([statusPill("closed", 0).label, statusPill("open", 0).label, statusPill("failed", 0).label, statusPill("blocked", 0).label], ["Closed", "Open", "Failed", "Blocked"]);
+  // the same words as the month list for every state they share
+  for (const s of ["awaiting_approval", "open", "closed", "blocked", "failed"]) assert.equal(statusPill(s, 0).label, periodBadge(s)?.label);
+});
+
+test("a remembered explanation is masked when it carries the stored placeholders", () => {
+  assert.equal(isMasked("Software expense was [earlier figure] in [earlier date]."), true);
+  assert.equal(isMasked("Wrong account; use 6100."), false);
 });
 
 test("the four counts read as sentences, the blocker count leads only when it is above zero", () => {
   const t = triage({ findings: [finding("t", "timing"), finding("t2", "timing"), finding("h", "human", "confirm")], entries: [entry("e1"), entry("e2"), entry("e3")], commentary: [] });
-  assert.deepEqual(summaryCounts(t, true).map((c) => c.text), ["3 entries to approve", "1 needs a person", "0 block the close", "2 timing items"]);
+  assert.deepEqual(summaryCounts(t, true).map((c) => c.text), ["3 entries to approve", "1 needs review", "0 blocking issues", "2 timing items"]);
   const b = triage({ findings: [finding("b", "human", "blocker")], entries: [entry("e1")], commentary: [] });
-  assert.deepEqual(summaryCounts(b, true).map((c) => c.text), ["1 blocks the close", "1 entry to approve", "0 need a person", "0 timing items"]);
+  assert.deepEqual(summaryCounts(b, true).map((c) => c.text), ["1 blocking issue", "1 entry to approve", "0 need review", "0 timing items"]);
   assert.equal(plural(1, "entry", "entries"), "1 entry");
 });
 
@@ -157,10 +164,10 @@ test("the result banner says what happened and what to do", () => {
   assert.equal(resultBanner(closed).title, "Closed — 3 of 3 entries posted");
   const open = CloseReport.parse({ ...base, status: "open", reason: "some entries were rejected", posted: [{ id: "a", ok: true }, { id: "b", ok: true }, { id: "c", ok: false, error: "separation_of_duties: alice prepared c" }] });
   const b = resultBanner(open);
-  assert.equal(b.title, "Still open — 1 entry refused: the same person prepared and approved it");
+  assert.equal(b.title, "Open — 1 entry refused: the same person prepared and approved it");
   assert.equal(b.tone, "amber");
   const rejected = CloseReport.parse({ ...base, status: "open", posted: [{ id: "a", ok: true }] });
-  assert.equal(resultBanner(rejected).title, "Still open — 2 entries not approved");
+  assert.equal(resultBanner(rejected).title, "Open — 2 entries not approved");
 });
 
 test("postedState reads the ledger's answer for an entry of a finished close", () => {
@@ -168,6 +175,8 @@ test("postedState reads the ledger's answer for an entry of a finished close", (
   assert.equal(postedState(report, "a").label, "Posted");
   assert.equal(postedState(report, "b").label, "Refused");
   assert.equal(postedState(report, "c").label, "Not posted: still a draft");
+  const rejected = CloseReport.parse({ ...report, entries: [{ ...entry("c"), rejection_note: "wrong account" }] });
+  assert.deepEqual(postedState(rejected, "c"), { label: "Rejected: still a draft", tone: "red" });
   assert.equal(postedState(undefined, "a").tone, "amber");
 });
 

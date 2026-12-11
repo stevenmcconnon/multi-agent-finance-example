@@ -2,7 +2,7 @@
 // friendly "no answer" that says why and what to try. The sources themselves are listed by the page (CitationList).
 import { Link } from "react-router-dom";
 import { useEngineering } from "@/lib/engineering";
-import { answerOutcome, modelName, nextStep, splitCitations, trustLine } from "@/lib/present";
+import { answerOutcome, modelName, nextStep, plainFigures, splitCitations, trustLine } from "@/lib/present";
 import type { Answer } from "@/lib/schemas";
 import { TermHint, TERM } from "./Hint";
 import Icon from "./Icon";
@@ -56,7 +56,8 @@ export default function AnswerCard({ answer, activeSource = null, onSource }: Pr
   return (
     <div className="rounded-card border border-rule bg-surface p-5 shadow-card">
       <p className="whitespace-pre-wrap text-[1.0625rem] leading-relaxed [overflow-wrap:anywhere]">
-        {splitCitations(answer.text, count).map((part, i) =>
+        {/* the product view drops the XBRL bracket and tool name; the engineering view shows the text as written */}
+        {splitCitations(engineering ? answer.text : plainFigures(answer.text), count).map((part, i) =>
           typeof part === "string" ? (
             part
           ) : (

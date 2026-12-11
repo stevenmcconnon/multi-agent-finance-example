@@ -33,6 +33,8 @@ export const isYearEndEntry = (e: CloseEntry) => e.source.startsWith(YEAR_END_SO
 export const entryHeading = (e: CloseEntry) => (isYearEndEntry(e) ? "Year-end closing entry — second approval" : e.memo);
 
 const QUOTE_MAX = 300;
+/** A remembered explanation is stored with its figures and dates masked (close/memory/patterns.py `mask_figures`). */
+export const isMasked = (text: string) => /\[earlier (?:figure|date)\]/.test(text);
 /** Remembered text came from a person's note: shown cut to length, as plain text in quotation marks, never as markup. */
 const quoted = (text: string) => (text.length > QUOTE_MAX ? `${text.slice(0, QUOTE_MAX)}…` : text);
 
@@ -82,13 +84,13 @@ export const outcomeWords = (error?: string | null) => {
 export type Tone = "red" | "amber" | "green" | "blue" | "neutral";
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** The status in plain words with a tone. Something that blocks the close leads; the preparer is told to wait for another approver. */
-export function statusPill(status: string, blockers: number, preparerLocked: boolean): { label: string; tone: Tone } {
+/** The status in the month list's words (closeGate.ts `periodBadge`): something that blocks the close leads. Who must act is the gate's sentence. */
+export function statusPill(status: string, blockers: number): { label: string; tone: Tone } {
   if (status === "failed") return { label: "Failed", tone: "red" };
   if (status === "blocked" || (status === "awaiting_approval" && blockers > 0)) return { label: "Blocked", tone: "red" };
   if (status === "closed") return { label: "Closed", tone: "green" };
-  if (status === "open") return { label: "Open — needs attention", tone: "amber" };
-  if (status === "awaiting_approval") return preparerLocked ? { label: "Waiting for another approver", tone: "amber" } : { label: "Waiting for your approval", tone: "blue" };
+  if (status === "open") return { label: "Open", tone: "amber" };
+  if (status === "awaiting_approval") return { label: "Awaiting approval", tone: "blue" };
   return { label: status.replaceAll("_", " "), tone: "neutral" };
 }
 
@@ -97,9 +99,9 @@ export type SummaryCount = { key: "blockers" | "entries" | "people" | "timing"; 
 export function summaryCounts(t: ReturnType<typeof triage>, pending: boolean): SummaryCount[] {
   const n = (k: keyof typeof t) => t[k].length;
   const counts: SummaryCount[] = [
-    { key: "blockers", n: n("blockers"), text: `${n("blockers")} ${n("blockers") === 1 ? "blocks" : "block"} the close` },
+    { key: "blockers", n: n("blockers"), text: plural(n("blockers"), "blocking issue", "blocking issues") },
     { key: "entries", n: n("entries"), text: `${plural(n("entries"), "entry", "entries")} ${pending ? "to approve" : "in the close"}` },
-    { key: "people", n: n("people"), text: `${n("people")} ${n("people") === 1 ? "needs" : "need"} a person` },
+    { key: "people", n: n("people"), text: `${n("people")} ${n("people") === 1 ? "needs" : "need"} review` },
     { key: "timing", n: n("timing"), text: plural(n("timing"), "timing item", "timing items") },
   ];
   const [blockers, ...rest] = counts;
@@ -127,7 +129,7 @@ export const longDate = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? UTC_
 /** "2026-11" -> "November 2026". */
 export const periodLabel = (period: string) => (/^\d{4}-\d{2}$/.test(period) ? UTC_MONTH.format(new Date(`${period}-01T00:00:00Z`)) : period);
 
-export const LEVEL_LABEL: Record<CloseFinding["level"], string> = { blocker: "Blocks the close", confirm: "Needs your confirmation", info: "For information" };
+export const LEVEL_LABEL: Record<CloseFinding["level"], string> = { blocker: "Blocking issue", confirm: "Needs your confirmation", info: "For information" };
 
 const FINDING_WORDS: Record<string, string> = {
   deposit_in_transit: "deposit not yet at the bank",
@@ -165,12 +167,13 @@ export function resultBanner(r: CloseReport): { tone: Tone; title: string; next:
     refused.length && `${plural(refused.length, "entry", "entries")} refused: ${outcomeWords(refused[0].error).short}`,
     left && `${plural(left, "entry", "entries")} not approved`,
   ].filter(Boolean).join("; ");
-  return { tone: "amber", title: `Still open — ${why || refusalText(r.reason)}`, next: "Resolve those entries in the ledger, then run the close again. Entries that posted stay posted." };
+  return { tone: "amber", title: `Open — ${why || refusalText(r.reason)}`, next: "Resolve those entries in the ledger, then run the close again. Entries that posted stay posted." };
 }
 
-/** The chip on an entry of a finished close: posted, refused by the ledger, or never approved. */
+/** The chip on an entry of a finished close: posted, refused by the ledger, rejected with a reason, or never approved. */
 export function postedState(report: CloseReport | undefined, id: string): { label: string; tone: Tone } {
   const p = report?.posted.find((x) => x.id === id);
   if (p) return p.ok ? { label: "Posted", tone: "green" } : { label: "Refused", tone: "red" };
+  if (report?.entries.find((e) => e.id === id)?.rejection_note) return { label: "Rejected: still a draft", tone: "red" }; // as the result banner says
   return { label: "Not posted: still a draft", tone: "amber" };
 }

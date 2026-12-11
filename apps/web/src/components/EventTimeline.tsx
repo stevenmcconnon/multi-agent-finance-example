@@ -1,10 +1,11 @@
 // The full agent trace of one turn, engineering view only: one vertical timeline of phases (safety check, plan,
 // authorize, retrieve, approve, draft and verify), each with its agents' steps and who decided them (code, model, person).
+// Values read as a designed panel: decisions as chips, step messages as named fields, tool calls as one compact table.
 import { useEffect, useState } from "react";
 import { ControlHint, TermHint, TERM } from "@/components/Hint";
 import type { HintKey } from "@/lib/hints";
 import { getConfig } from "@/lib/api";
-import { answerOutcome, filingTitle, sectionLabel } from "@/lib/present";
+import { answerOutcome, filingTitle, messageFields, middle, sectionLabel } from "@/lib/present";
 import type { TurnEvent } from "@/lib/schemas";
 import { groupTimelineItems, type TimelinePhase } from "@/lib/timeline";
 import HitlCard from "./HitlCard";
@@ -16,7 +17,7 @@ type Kind = "deterministic" | "model" | "human";
 
 // a dot per kind of decider; the words beside it carry the meaning, so colour is never the only signal
 const KIND_DOT: Record<Kind, string> = { deterministic: "bg-info", model: "bg-violet-500", human: "bg-warn" };
-const KIND_WORD: Record<Kind, string> = { deterministic: "code", model: "model", human: "person" };
+const KIND_WORD: Record<Kind, string> = { deterministic: "Code", model: "Model", human: "Person" };
 const KIND_HINT: Record<Kind, HintKey> = { deterministic: "kind.deterministic", model: "kind.model", human: "kind.human" };
 const AGENT_HINT: Record<string, HintKey> = { Guardrail: "agent.Guardrail", Planner: "agent.Planner", Guard: "agent.Guard", Researcher: "agent.Researcher", Approver: "agent.Approver", Writer: "agent.Writer", Judge: "agent.Judge" };
 
@@ -94,13 +95,78 @@ function InfoTip({ label, k }: { label: string; k: HintKey }) {
 }
 
 const Badge = ({ ok, children, hint }: { ok: boolean; children: React.ReactNode; hint: HintKey }) => (
-  <TermHint k={hint} className="ml-1"><span className={`ml-1 rounded-full px-2 py-0.5 text-xs font-medium ${ok ? "bg-good-soft text-good" : "bg-bad-soft text-bad"}`}>
+  <TermHint k={hint}><span className={`rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${ok ? "bg-good-soft text-good ring-good/25" : "bg-bad-soft text-bad ring-bad/25"}`}>
     {children}
   </span></TermHint>
 );
+/** The head of a step: what it was, then who decided it, then any decision chips, on one wrapping line. */
+const Head = ({ children }: { children: React.ReactNode }) => <div className="flex flex-wrap items-center gap-x-2 gap-y-1">{children}</div>;
 
 const KindBadge = ({ kind }: { kind?: Kind }) =>
-  kind ? <TermHint k={KIND_HINT[kind]} className="ml-2"><span className="inline-flex items-center gap-1 text-xs text-fg-muted"><span className={`h-1.5 w-1.5 rounded-full ${KIND_DOT[kind]}`} />{KIND_WORD[kind]}</span></TermHint> : null;
+  kind ? <TermHint k={KIND_HINT[kind]}><span className="inline-flex items-center gap-1 rounded-full bg-surface-muted px-2 py-px text-xs font-medium text-fg-muted ring-1 ring-inset ring-rule"><span className={`h-1.5 w-1.5 rounded-full ${KIND_DOT[kind]}`} />{KIND_WORD[kind]}</span></TermHint> : null;
+
+/** A small monospace token: a tool, an action, a list value. */
+const Token = ({ children, title }: { children: React.ReactNode; title?: string }) => (
+  <span title={title} className="inline-block max-w-full truncate rounded bg-surface-muted px-1.5 py-px align-middle font-mono text-xs text-fg ring-1 ring-inset ring-rule">{children}</span>
+);
+
+/** A step message ("intent=compare entities=['AAPL']") as a small definition grid, with any prose left over below. */
+function Fields({ message }: { message: string }) {
+  const { fields, rest } = messageFields(message);
+  return (
+    <>
+      {fields.length > 0 && (
+        <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+          {fields.map(([key, values], i) => (
+            <div key={`${key}-${i}`} className="contents">
+              <dt className="pt-0.5 text-fg-muted">{key.replaceAll("_", " ")}</dt>
+              <dd className="flex flex-wrap gap-1">{values.length ? values.map((v, j) => <Token key={j}>{v}</Token>) : <span className="text-fg-muted">none</span>}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {rest && <p className="mt-1 text-fg-muted">{rest}</p>}
+    </>
+  );
+}
+
+/** One row per tool call: which tool, whether it worked (and came from cache), how long it took. */
+function ToolTable({ items }: { items: TimelineItem[] }) {
+  return (
+    <Row label="Researcher">
+      <Head>
+        <span className="font-medium">{items.length === 1 ? "1 tool call" : `${items.length} tool calls`}</span>
+        <KindBadge kind="deterministic" />
+      </Head>
+      <div className="mt-1.5 overflow-hidden rounded-lg border border-rule">
+        <table className="w-full text-left text-sm">
+          <caption className="sr-only">Tool calls</caption>
+          <thead className="bg-surface-muted text-xs font-semibold text-fg-muted">
+            <tr>
+              <th scope="col" className="px-3 py-1.5">Tool</th>
+              <th scope="col" className="px-3 py-1.5">Outcome</th>
+              <th scope="col" className="px-3 py-1.5 text-right">Time</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-rule">
+            {items.map(({ event: e }, i) =>
+              e.type === "tool" ? (
+                <tr key={i} className="align-top">
+                  <td className="px-3 py-1.5 font-mono text-xs">{e.data.tool}{e.data.error && <span className="mt-0.5 block font-sans text-bad">{e.data.error}</span>}</td>
+                  <td className="px-3 py-1.5">
+                    <Badge ok={e.data.ok} hint={e.data.ok ? "trace.toolOk" : "trace.toolFailed"}>{e.data.ok ? "OK" : "Failed"}</Badge>
+                    {e.data.from_cache && <span className="ml-1.5 text-xs text-fg-muted">cached</span>}
+                  </td>
+                  <td className="px-3 py-1.5 text-right font-mono text-xs tabular text-fg-muted">{e.data.latency_ms} ms</td>
+                </tr>
+              ) : null,
+            )}
+          </tbody>
+        </table>
+      </div>
+    </Row>
+  );
+}
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -118,38 +184,57 @@ function EventRow({ item, index, busy, answered, onDecide }: { item: TimelineIte
     case "guardrail":
       return (
         <Row key={index} label="Guardrail">
-          <KindBadge kind="deterministic" />{" "}
-          <strong>{e.data.stage === "input" ? "Input checked" : "Output checked"}</strong>
-          {e.data.injection_suspected && <Badge ok={false} hint="trace.injection">injection suspected</Badge>}
-          {e.data.redactions.length > 0 && <span className="ml-2 text-fg-muted">redacted: {e.data.redactions.join(", ")}</span>}
-          {e.data.uncited && answered && <Badge ok={false} hint="trace.uncited">uncited output</Badge>}
-          {!e.data.injection_suspected && e.data.redactions.length === 0 && !(e.data.uncited && answered) && <span className="ml-2 text-fg-muted">no issues found</span>}
+          <Head>
+            <strong className="font-medium">{e.data.stage === "input" ? "Input checked" : "Output checked"}</strong>
+            <KindBadge kind="deterministic" />
+            {e.data.injection_suspected && <Badge ok={false} hint="trace.injection">Injection suspected</Badge>}
+            {e.data.uncited && answered && <Badge ok={false} hint="trace.uncited">Uncited output</Badge>}
+            {!e.data.injection_suspected && e.data.redactions.length === 0 && !(e.data.uncited && answered) && <Badge ok hint="phase.guardrail">No issues found</Badge>}
+          </Head>
+          {e.data.redactions.length > 0 && <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-fg-muted">Redacted {e.data.redactions.map((r) => <Token key={r}>{r}</Token>)}</p>}
         </Row>
       );
     case "status":
       return (
-        <Row key={index} label={e.data.agent ?? "status"}>
-          <span className="font-mono">{e.data.node}</span>
-          <KindBadge kind={e.data.kind} />
-          {e.data.message && <span className="text-fg-muted"> — {e.data.message}</span>}
+        <Row key={index} label={e.data.agent ?? "Status"}>
+          <Head>
+            <Token>{e.data.node}</Token>
+            <KindBadge kind={e.data.kind} />
+          </Head>
+          {e.data.message && <Fields message={e.data.message} />}
         </Row>
       );
     case "policy":
       return (
         <Row key={index} label="Guard">
-          <KindBadge kind="deterministic" />{" "}
-          <Badge ok={e.data.allow} hint="trace.allow">{e.data.allow ? "allow" : "deny"}</Badge>{" "}
-          <span className="break-all font-mono">{e.data.action}</span> on <span className="break-all font-mono">{e.data.resource}</span>
-          {e.data.fail_closed && <TermHint k="trace.failClosed" className="ml-2 font-semibold text-bad">fail-closed (decided by outage)</TermHint>}
-          {e.data.reasons.length > 0 && <ul className="ml-4 list-disc text-fg-muted">{e.data.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>}
-          {e.data.policy_ids.length > 0 && <p className="text-xs text-fg-muted">policies: {e.data.policy_ids.join(", ")}</p>}
+          <Head>
+            <Badge ok={e.data.allow} hint="trace.allow">{e.data.allow ? "Allowed" : "Denied"}</Badge>
+            <KindBadge kind="deterministic" />
+            {e.data.fail_closed && <TermHint k="trace.failClosed" className="text-xs font-semibold text-bad">Fail-closed (decided by outage)</TermHint>}
+          </Head>
+          <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+            <dt className="pt-0.5 text-fg-muted">action</dt>
+            <dd><Token>{e.data.action}</Token></dd>
+            <dt className="pt-0.5 text-fg-muted">resource</dt>
+            <dd className="min-w-0"><Token title={e.data.resource}>{middle(e.data.resource, 12)}</Token></dd>
+            {e.data.policy_ids.length > 0 && (
+              <>
+                <dt className="pt-0.5 text-fg-muted">policies</dt>
+                <dd className="flex flex-wrap gap-1">{e.data.policy_ids.map((id) => <Token key={id}>{id}</Token>)}</dd>
+              </>
+            )}
+          </dl>
+          {/* a reason that only repeats a policy id is already shown as its chip */}
+          {e.data.reasons.some((r) => !e.data.policy_ids.includes(r)) && (
+            <ul className="mt-1 ml-4 list-disc text-xs text-fg-muted">{e.data.reasons.filter((r) => !e.data.policy_ids.includes(r)).map((reason) => <li key={reason}>{reason}</li>)}</ul>
+          )}
         </Row>
       );
     case "retrieval":
       return (
         <Row key={index} label="Researcher">
           <KindBadge kind="deterministic" />{" "}
-          <TermHint k="trace.candidates" className={TERM}><span>
+          <TermHint k="trace.candidates" className={`ml-1 ${TERM}`}><span>
             {e.data.candidate_count} authorized candidates → <strong>{e.data.chunks.length ? `${e.data.chunks.length} kept after rerank` : "none relevant enough"}</strong>
           </span></TermHint>
           <ul className="mt-2 space-y-1 border-l-2 border-rule pl-3">
@@ -166,15 +251,7 @@ function EventRow({ item, index, busy, answered, onDecide }: { item: TimelineIte
         </Row>
       );
     case "tool":
-      return (
-        <Row key={index} label="Researcher">
-          <KindBadge kind="deterministic" />{" "}
-          <Badge ok={e.data.ok} hint={e.data.ok ? "trace.toolOk" : "trace.toolFailed"}>{e.data.ok ? "ok" : "failed"}</Badge>{" "}
-          <span className="break-all font-mono">{e.data.tool}</span>
-          <span className="text-fg-muted"> · {e.data.latency_ms} ms{e.data.from_cache && " · cached"}</span>
-          {e.data.error && <p className="text-bad">{e.data.error}</p>}
-        </Row>
-      );
+      return <ToolTable items={[item]} />; // adjacent tool calls share one table: see EventTimeline
     case "token":
       return null;
     case "hitl":
@@ -195,6 +272,18 @@ function EventRow({ item, index, busy, answered, onDecide }: { item: TimelineIte
         </Row>
       );
   }
+}
+
+/** Adjacent tool calls grouped into one run, so they render as one table; every other item stays on its own. */
+function runs(items: TimelineItem[]): (TimelineItem | TimelineItem[])[] {
+  const out: (TimelineItem | TimelineItem[])[] = [];
+  for (const item of items) {
+    const last = out.at(-1);
+    if (item.event.type !== "tool") out.push(item);
+    else if (Array.isArray(last)) last.push(item);
+    else out.push([item]);
+  }
+  return out;
 }
 
 export default function EventTimeline({ items, busy, onDecide }: Props) {
@@ -234,8 +323,10 @@ export default function EventTimeline({ items, busy, onDecide }: Props) {
                 </div>
                 <InfoTip label={meta.title} k={meta.hint} />
               </div>
-              <ol className="mt-2 space-y-1.5">
-                {group.items.map((item, itemIndex) => <EventRow key={itemIndex} item={item} index={itemIndex} busy={busy} answered={answered} onDecide={onDecide} />)}
+              <ol className="mt-2 space-y-2.5">
+                {runs(group.items).map((run, runIndex) =>
+                  Array.isArray(run) ? <ToolTable key={runIndex} items={run} /> : <EventRow key={runIndex} item={run} index={runIndex} busy={busy} answered={answered} onDecide={onDecide} />,
+                )}
               </ol>
             </li>
           );

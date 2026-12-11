@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PROGRESS_STEPS, SESSION_EXPIRED, THREAD_OWNER, answerOutcome, errorSentence, filingTitle, modelName, modelsLabel, nextStep, progressStep, readableDate, sectionLabel, splitCitations, trustLine } from "./present.ts";
+import { PROGRESS_STEPS, SESSION_EXPIRED, THREAD_OWNER, answerOutcome, errorSentence, filingTitle, humanize, messageFields, middle, modelName, modelsLabel, nextStep, plainFigures, plainSection, progressStep, readableDate, sectionLabel, splitCitations, trustLine } from "./present.ts";
 
 test("model ids read as names, the stub never as 'fake'", () => {
   assert.equal(modelName("fake"), "offline stub");
@@ -93,4 +93,48 @@ test("every backend but the stub names real models", () => {
   assert.deepEqual(modelsLabel("fake", { generate: "offline-stub" }), { live: false, text: "offline stub" });
   assert.deepEqual(modelsLabel("anthropic", { generate: "claude-sonnet-5-5", verify: "claude-haiku-5-5" }), { live: true, text: "Claude Sonnet 5.5 · Claude Haiku 5.5" });
   assert.deepEqual(modelsLabel("bedrock", {}), { live: true, text: "bedrock" });
+});
+
+// the strings the API sends today (filing_assistant/evidence.py, agents/fact_selection.py)
+const FACT = "AAPL net income for the fiscal year ended 2026-09-26: $132.18 billion (USD 132,175,000,000; XBRL concept NetIncomeLoss). [1]";
+const CHANGE = "Change in AAPL net income from the fiscal year ended 2025-09-27 to 2026-09-26: +$20.16 billion (+18.0%), computed by the calculator tool. [3]";
+
+test("the product view drops only the exact XBRL bracket and the tool name, keeping figures and markers", () => {
+  assert.equal(plainFigures(FACT), "AAPL net income for the fiscal year ended 2026-09-26: $132.18 billion. [1]");
+  assert.equal(plainFigures(CHANGE), "Change in AAPL net income from the fiscal year ended 2025-09-27 to 2026-09-26: +$20.16 billion (+18.0%). [3]");
+  assert.equal(plainFigures("Loss: -$1.20 billion (USD -1,200,000,000; XBRL concept NetIncomeLoss)."), "Loss: -$1.20 billion.");
+  assert.equal(plainFigures("EPS $6.08 (USD/shares 6.08; XBRL concept EarningsPerShareDiluted)."), "EPS $6.08.");
+  assert.equal(plainFigures("15,000 shares (XBRL concept SharesOutstanding)."), "15,000 shares.");
+  // anything else in brackets is the writer's own words and stays
+  for (const keep of ["Revenue rose (see note 4).", "It grew (+18.0%) in fiscal 2026.", "(USD 5; concept X)", "Apple (XBRL concept) reported."]) assert.equal(plainFigures(keep), keep);
+});
+
+test("a citation section names a reported figure or a calculation, never a concept or a tool", () => {
+  assert.equal(plainSection("XBRL fact RevenueFromContractWithCustomerExcludingAssessedTax, period ended 2026-09-26", 1), "Reported figure, period ended Sep 26, 2026");
+  assert.equal(plainSection("XBRL fact Assets, as of 2026-09-26", 2), "Reported figure, as of Sep 26, 2026");
+  assert.equal(plainSection("Calculator: derived from the two facts above", 3), "Calculated from sources 1 and 2");
+  assert.equal(plainSection("Calculator: derived from the two facts above", 5), "Calculated from sources 3 and 4");
+  assert.equal(plainSection("Calculator: derived from the two facts above", 1), "Calculated from the two figures above");
+  assert.equal(plainSection("Item 1A. Risk Factors", 4), "Item 1A. Risk Factors");
+  assert.equal(plainSection("preamble", 1), "");
+  assert.equal(plainSection(null, 1), "");
+});
+
+test("engineering values read as words, with long ids cut in the middle", () => {
+  assert.equal(humanize("awaiting_approval"), "Awaiting approval");
+  assert.equal(humanize("closed"), "Closed");
+  assert.equal(middle("0b975f62-135c-4711-bf25-2a9844391366"), "0b975f62…44391366");
+  assert.equal(middle("short-id"), "short-id");
+  assert.equal(middle("12345678901234567"), "12345678901234567"); // 17 characters: cutting saves nothing
+});
+
+test("a step message splits into named fields with list values and leftover prose", () => {
+  assert.deepEqual(messageFields("intent=compare entities=['AAPL']"), { fields: [["intent", ["compare"]], ["entities", ["AAPL"]]], rest: "" });
+  assert.deepEqual(messageFields("ran=['facts_sql', 'calculator', 'calculator']; facts answered it, document search skipped"), {
+    fields: [["ran", ["facts_sql", "calculator", "calculator"]]],
+    rest: "facts answered it, document search skipped",
+  });
+  assert.deepEqual(messageFields("grounded=True confidence=0.9"), { fields: [["grounded", ["True"]], ["confidence", ["0.9"]]], rest: "" });
+  assert.deepEqual(messageFields("entities=[]"), { fields: [["entities", []]], rest: "" });
+  assert.deepEqual(messageFields("plain words only"), { fields: [], rest: "plain words only" });
 });

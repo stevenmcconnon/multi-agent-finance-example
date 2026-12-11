@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { changeText, drCr, lineTotals, usd } from "./money.ts";
+import { changeText, drCr, lineTotals, totalText, usd } from "./money.ts";
+
+test("a folded section's total adds magnitudes, so a credit never cancels a debit", () => {
+  assert.equal(totalText([-120000, 25000]), "$1,450.00 total");
+  assert.equal(totalText([]), "$0.00 total");
+});
 
 test("usd formats integer cents, negatives and large values", () => {
   assert.equal(usd(0), "$0.00");

@@ -30,6 +30,8 @@ type Props = {
   note: string;
   noteSaved: boolean;
   canAct: boolean;
+  /** The viewer can never decide this close (they prepared it): the journal and source only, no approve or reject. */
+  viewOnly: boolean;
   /** Why the approve and reject buttons are disabled, when they are. */
   lock: HintKey | null;
   noteRef: React.Ref<HTMLTextAreaElement>;
@@ -43,7 +45,7 @@ type Props = {
 
 const Key = ({ char }: { char: string }) => <kbd aria-hidden className="hidden rounded border border-current/30 px-1 font-sans text-[10px] font-medium opacity-70 sm:inline">{char}</kbd>;
 
-export default function CloseEntryCard({ entry: e, index, open, deciding, active, state, findings, accounts, mark, note, noteSaved, canAct, lock, noteRef, onSelect, onShow, onMark, onNote, onCancelReject, onSaveNote }: Props) {
+export default function CloseEntryCard({ entry: e, index, open, deciding, active, state, findings, accounts, mark, note, noteSaved, canAct, viewOnly, lock, noteRef, onSelect, onShow, onMark, onNote, onCancelReject, onSaveNote }: Props) {
   const engineering = useEngineering();
   const total = lineTotals(e.lines);
   const memory = earlierNotes(e);
@@ -70,19 +72,19 @@ export default function CloseEntryCard({ entry: e, index, open, deciding, active
       <div className="flex flex-wrap items-center gap-2 pl-13 pr-4 pb-3 text-sm">
         {decided ? <Chip tone={state.tone} hint={STATE[state.tone]} passive>{state.label}</Chip> : <PassiveHint k={STATE[state.tone]} className="text-xs text-fg-muted">{state.label}</PassiveHint>}
         {memory.chip && <Chip tone="neutral" hint="entry.memory" passive>{memory.chip}</Chip>}
-        {engineering && <span className="font-mono text-[11px] text-fg-muted">{e.id}</span>}
+        {engineering && <span className="font-mono text-xs text-fg-muted">{e.id}</span>}
         {e.why && <p className={`basis-full break-words text-fg-muted ${open ? "" : "line-clamp-2"}`}>{e.why}</p>}
       </div>
       {open && (
         <div className="space-y-3 border-t border-rule px-4 py-3.5 sm:pl-13">
           <JournalTable lines={e.lines} balances={e.balances} accounts={accounts} onFigure={showSource} />
-          {memory.notes.map((n) => <Remembered key={`${n.period}-${n.quote}`} {...n} />)}
+          {memory.notes.map((n) => <Remembered key={`${n.period}-${n.quote}`} verb="rejected" {...n} />)}
           <div className="flex flex-wrap items-center gap-2">
             <ControlHint k="entry.source"><button onClick={(ev) => showSource(ev.currentTarget)} className={BUTTON.quiet}>
               <Icon name="docs" className="h-3.5 w-3.5" />
               Source record{e.finding ? `: ${e.finding.kind.replaceAll("_", " ")}` : ""}
             </button></ControlHint>
-            {deciding && (
+            {deciding && !viewOnly && (
               <div className="ml-auto flex flex-wrap items-center gap-2">
                 <ControlHint k={canAct ? "entry.reject" : lock} disabled={!canAct}><button aria-pressed={mark === "reject"} disabled={!canAct} onClick={() => onMark("reject")} className={`${BUTTON.reject} ${mark === "reject" ? "bg-bad-soft ring-2 ring-bad/30" : ""}`}>
                   Reject <Key char="r" />
@@ -94,7 +96,7 @@ export default function CloseEntryCard({ entry: e, index, open, deciding, active
               </div>
             )}
           </div>
-          {deciding && mark === "reject" && (
+          {deciding && !viewOnly && mark === "reject" && (
             <div className="space-y-2 rounded-lg border border-bad/30 bg-bad-soft/50 p-3">
               <label className="block text-sm font-medium">
                 Why reject this entry? <span className="font-normal text-fg-muted">Required. Escape cancels.</span>

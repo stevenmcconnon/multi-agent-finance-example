@@ -6,7 +6,7 @@ import { CloseOutcome } from "@/lib/schemas";
 import { click, flush, mount } from "@/test/mount";
 import ClosePage from "./ClosePage";
 
-vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof api>()), getToken: () => "token", getPeriods: async () => null, getMe: vi.fn(), getClose: vi.fn(), decideClose: vi.fn() }));
+vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof api>()), getToken: () => "token", getPeriods: async () => null, getMe: vi.fn(), getClose: vi.fn(), decideClose: vi.fn(), switchPersona: vi.fn() }));
 
 const deferred = <T,>() => {
   let resolve!: (v: T) => void, reject!: (e: unknown) => void;
@@ -40,13 +40,17 @@ describe("a pending package with no entries", () => {
     expect(api.decideClose).toHaveBeenCalledWith("t", [], {});
   });
 
-  it("tells the preparer why they cannot decide, and offers no button", async () => {
+  it("tells the preparer why they cannot decide, offers no decision button, and offers the switch to the approver", async () => {
     vi.mocked(api.getMe).mockResolvedValue(as("alice"));
     vi.mocked(api.getClose).mockResolvedValue(pending);
+    vi.mocked(api.switchPersona).mockResolvedValue();
     const box = page();
     await flush();
     expect(box.textContent).toContain("Alice prepared this close, so another approver must decide.");
     expect(confirm(box)).toBeUndefined();
+    const toCarol = buttons(box).find((b) => b.textContent === "Switch to Carol")!;
+    await flush(() => click(toCarol));
+    expect(api.switchPersona).toHaveBeenCalledWith("carol");
   });
 
   it("shows the entries posted earlier as history, with no approve or reject control", async () => {
@@ -58,6 +62,40 @@ describe("a pending package with no entries", () => {
     expect(box.textContent).toContain("Accrue rent");
     expect(box.textContent).toContain("Posted earlier");
     expect(buttons(box).filter((b) => /^(Approve|Reject)/.test(b.textContent ?? ""))).toEqual([]);
+  });
+});
+
+describe("a pending package with an entry", () => {
+  const withEntry = CloseOutcome.parse({ status: "awaiting_approval", thread_id: "t", package: { ...base, prepared_by: "alice", entries: [{ id: "e1", memo: "Bank fee", source: "f1", lines: [], status: "draft", prepared_by: "alice" }] } });
+  const decideButtons = (box: HTMLElement) => buttons(box).filter((b) => /^(Approve|Reject)\b/.test(b.textContent ?? "") && !/remaining|first|decided/.test(b.textContent ?? ""));
+
+  it("shows the preparer the entry with no approve or reject control at all", async () => {
+    vi.mocked(api.getMe).mockResolvedValue(as("alice"));
+    vi.mocked(api.getClose).mockResolvedValue(withEntry);
+    const box = page();
+    await flush();
+    expect(box.textContent).toContain("Bank fee");
+    expect(box.textContent).toContain("Source record");
+    expect(decideButtons(box)).toEqual([]);
+  });
+
+  it("gives another approver approve and reject, and says why approve-all waits", async () => {
+    vi.mocked(api.getMe).mockResolvedValue(as("carol"));
+    vi.mocked(api.getClose).mockResolvedValue(withEntry);
+    const box = page();
+    await flush();
+    expect(decideButtons(box).map((b) => b.textContent?.replace(/[ra]$/, "").trim())).toEqual(["Reject", "Approve"]);
+    expect(buttons(box).find((b) => b.textContent === "Approve all remaining")?.disabled).toBe(false); // the one entry shows open, so it counts as opened
+    expect(buttons(box).some((b) => b.textContent === "Switch to Carol")).toBe(false);
+  });
+  it("labels a disabled approve-all with what to do first", async () => {
+    const two = CloseOutcome.parse({ ...withEntry, package: { ...withEntry.package, entries: [...withEntry.package!.entries, { ...withEntry.package!.entries[0], id: "e2", memo: "Accrue rent" }] } });
+    vi.mocked(api.getMe).mockResolvedValue(as("carol"));
+    vi.mocked(api.getClose).mockResolvedValue(two);
+    const box = page();
+    await flush();
+    const all = buttons(box).find((b) => b.textContent === "Open 1 more entry first");
+    expect(all?.disabled).toBe(true);
   });
 });
 

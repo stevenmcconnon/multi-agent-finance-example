@@ -13,6 +13,9 @@ export function drCr(cents: number): string {
   return cents === 0 ? usd(0) : `${usd(Math.abs(cents))} ${cents > 0 ? "Dr" : "Cr"}`;
 }
 
+/** The size of a list of signed amounts, for a folded section's summary: [-120000, 25000] -> "$1,450.00 total". */
+export const totalText = (cents: number[]) => `${usd(cents.reduce((n, c) => n + Math.abs(c), 0))} total`;
+
 /** What an entry did to a balance: after minus before, in the same Dr/Cr words. */
 export const changeText = (before: number, after: number) => drCr(after - before);
 

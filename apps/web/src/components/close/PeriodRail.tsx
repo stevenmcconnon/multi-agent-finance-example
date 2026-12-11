@@ -3,6 +3,7 @@
 import Chip from "@/components/Chip";
 import { ControlHint, TermHint, TERM } from "@/components/Hint";
 import Icon from "@/components/Icon";
+import type { Tone } from "@/lib/close";
 import { periodBadge, personName } from "@/lib/closeGate";
 import { labelFor } from "@/lib/periods";
 import type { PeriodMenu } from "@/lib/schemas";
@@ -14,13 +15,16 @@ type Props = {
   entity: string;
   /** The month on screen, or "generate" while choosing a month to generate. */
   selected: string;
+  /** The status of the close on screen, so the selected month says exactly what the header pill says. */
+  current?: { label: string; tone: Tone } | null;
   busy: boolean;
   onEntity: (e: string) => void;
   onPick: (period: string) => void;
   onGenerate: () => void;
 };
 
-export default function PeriodRail({ menu, entity, selected, busy, onEntity, onPick, onGenerate }: Props) {
+export default function PeriodRail({ menu, entity, selected, current, busy, onEntity, onPick, onGenerate }: Props) {
+  const badge = (p: { period: string; state?: string | null }) => (p.period === selected && current) || periodBadge(p.state);
   if (menu === null) return null; // an older API: the start form takes typed text instead
   const ent = menu?.entities.find((e) => e.entity === entity);
   const listed = ent?.periods ?? [];
@@ -53,7 +57,7 @@ export default function PeriodRail({ menu, entity, selected, busy, onEntity, onP
           <select value={selected} disabled={busy || !menu} onChange={(e) => (e.target.value === GENERATE ? onGenerate() : onPick(e.target.value))} className={FIELD}>
             {!menu && <option>Loading the months…</option>}
             {months.map((p) => {
-              const b = periodBadge(p.state);
+              const b = badge(p);
               return <option key={p.period} value={p.period}>{labelFor(p, p.period)}{b ? ` · ${b.label}` : ""}</option>;
             })}
             {menu?.generate && <option value={GENERATE}>Generate another month…</option>}
@@ -69,7 +73,7 @@ export default function PeriodRail({ menu, entity, selected, busy, onEntity, onP
           {!menu && <p className="text-sm text-fg-muted">Loading the months…</p>}
           <ul className="space-y-0.5">
             {months.map((p) => {
-              const b = periodBadge(p.state);
+              const b = badge(p);
               const on = p.period === selected;
               const who = [p.prepared_by && `Prepared by ${personName(p.prepared_by)}`, p.decided_by && `decided by ${personName(p.decided_by)}`].filter(Boolean).join(", ");
               return (

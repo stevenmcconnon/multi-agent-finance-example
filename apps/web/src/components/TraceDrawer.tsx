@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import EventTimeline, { type TimelineItem } from "./EventTimeline";
+import { IdValue } from "./TechValue";
 import { ControlHint, TermHint } from "./Hint";
 import Icon from "./Icon";
 
@@ -33,7 +34,10 @@ export default function TraceDrawer({ question, items, threadId, busy, onDecide,
         </button>
       </header>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule bg-surface-muted px-5 py-2 text-xs">
-        <TermHint k="chat.thread" className="min-w-0 truncate font-mono text-fg-muted">thread {threadId}</TermHint>
+        <span className="flex min-w-0 items-center gap-2 text-fg-muted">
+          <TermHint k="chat.thread">Thread</TermHint>
+          <IdValue id={threadId} />
+        </span>
         <ControlHint k="chat.replay"><Link to={`/threads/${threadId}`} className="ml-auto inline-flex items-center gap-1 font-medium text-accent hover:underline">
           <Icon name="replay" className="h-3.5 w-3.5" />
           Open replay page

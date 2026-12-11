@@ -43,3 +43,9 @@ export function proseBlocks(text: string): ProseBlock[] {
   }
   return blocks;
 }
+
+// The Analyst's evidence line quoting an earlier close (close/agents/analyst.py `_earlier_items`), with its own markers.
+// The offline writer may cut it inside the quotation, so it ends at its first marker, never past a line end.
+const REMEMBERED = /[ \t]*In an earlier close \([A-Z][a-z]+\) a controller accepted this explanation of [^\n]*?, figures omitted: "[^\n]*?(?:\s*\[\d+\])+/g;
+/** The explanation without that quoted sentence, for the product view, where Remembered.tsx summarises it. Other markers keep their numbers. */
+export const withoutRemembered = (text: string) => text.replace(REMEMBERED, "").trim();

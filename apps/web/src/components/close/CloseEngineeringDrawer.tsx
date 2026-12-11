@@ -1,20 +1,25 @@
 // "How this was prepared": the engineering detail of one close in a right-side drawer (a native modal <dialog>: the browser
 // traps focus, Escape closes; the page returns focus to the button). The agents in order with what each did, run details,
 // each entry's id and posting outcome, the explanation checker and the anomaly scorer. Only what the API returned.
-import { useEffect, useRef, useState } from "react";
-import { ControlHint, TermHint, TERM } from "@/components/Hint";
+// Values are shown as words in chips with the raw code beside them, and long ids are cut in the middle with Copy.
+import { useEffect, useRef } from "react";
+import Chip from "@/components/Chip";
+import { TermHint, TERM } from "@/components/Hint";
 import Icon from "@/components/Icon";
-import { outcomeWords, periodLabel, releaseLine } from "@/lib/close";
+import { CodeValue, IdValue } from "@/components/TechValue";
+import { outcomeWords, periodLabel, refusalText, releaseLine, statusPill, type Tone } from "@/lib/close";
 import { agentSteps, type AgentStep } from "@/lib/closeAgents";
 import { accountLabel } from "@/lib/closeSources";
+import { humanize, modelName } from "@/lib/present";
 import type { CloseOutcome } from "@/lib/schemas";
-import { BUTTON, EYEBROW } from "./styles";
+import { EYEBROW } from "./styles";
 
 const KIND: Record<AgentStep["kind"], { label: string; cls: string; hint: "kind.deterministic" | "kind.model" | "kind.human" }> = {
-  code: { label: "code", cls: "bg-surface-muted text-fg-muted ring-rule", hint: "kind.deterministic" },
-  model: { label: "model", cls: "bg-violet-500/10 text-violet-700 ring-violet-500/25 dark:text-violet-300", hint: "kind.model" },
-  person: { label: "person", cls: "bg-warn-soft text-warn ring-warn/25", hint: "kind.human" },
+  code: { label: "Code", cls: "bg-surface-muted text-fg-muted ring-rule", hint: "kind.deterministic" },
+  model: { label: "Model", cls: "bg-violet-500/10 text-violet-700 ring-violet-500/25 dark:text-violet-300", hint: "kind.model" },
+  person: { label: "Person", cls: "bg-warn-soft text-warn ring-warn/25", hint: "kind.human" },
 };
+const TOOL = "post_journal_entry"; // the ledger tool each approved entry is posted with (close/tools.py)
 
 function Block({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -25,16 +30,22 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 const Row = ({ label, children }: { label: React.ReactNode; children: React.ReactNode }) => (
-  <div className="grid grid-cols-[8.5rem_1fr] gap-3 px-3 py-2">
+  <div className="grid grid-cols-[8.5rem_minmax(0,1fr)] items-baseline gap-3 px-3 py-2">
     <dt className="text-fg-muted">{label}</dt>
-    <dd className="min-w-0 font-mono text-xs leading-5 [overflow-wrap:anywhere]">{children}</dd>
+    <dd className="min-w-0 leading-5 [overflow-wrap:anywhere]">{children}</dd>
   </div>
+);
+/** A ledger code in words, with the code itself in small monospace. */
+const Reason = ({ code }: { code: string }) => (
+  <span className="block space-y-0.5">
+    <span className="block">{refusalText(code)}</span>
+    {refusalText(code) !== code && <span className="block font-mono text-xs text-fg-muted">{code}</span>}
+  </span>
 );
 
 export default function CloseEngineeringDrawer({ outcome, onClose }: { outcome: CloseOutcome; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const [copied, setCopied] = useState("");
   useEffect(() => {
     dialog.current?.showModal();
     closeButton.current?.focus();
@@ -46,7 +57,7 @@ export default function CloseEngineeringDrawer({ outcome, onClose }: { outcome: 
   const traceId = outcome.trace_id ?? report?.trace_id;
   const release = releaseLine(src.agent_version, src.release);
   const look = pkg?.review.worth_a_look;
-  const copy = (text: string) => navigator.clipboard.writeText(text).then(() => setCopied("Copied"), () => setCopied("Could not copy; select the id and copy it by hand"));
+  const pill = statusPill(outcome.status, 0);
 
   return (
     <dialog
@@ -76,7 +87,7 @@ export default function CloseEngineeringDrawer({ outcome, onClose }: { outcome: 
                 <div className="min-w-0 space-y-1">
                   <p className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold">{s.agent}</span>
-                    <TermHint k={KIND[s.kind].hint}><span className={`rounded-full px-1.5 py-px font-mono text-[10px] ring-1 ring-inset ${KIND[s.kind].cls}`}>{KIND[s.kind].label}</span></TermHint>
+                    <TermHint k={KIND[s.kind].hint}><span className={`rounded-full px-2 py-px text-xs font-medium ring-1 ring-inset ${KIND[s.kind].cls}`}>{KIND[s.kind].label}</span></TermHint>
                   </p>
                   {s.did.map((d) => <p key={d} className="break-words text-fg-muted">{d}</p>)}
                 </div>
@@ -87,39 +98,56 @@ export default function CloseEngineeringDrawer({ outcome, onClose }: { outcome: 
 
         <Block title="Run">
           <dl className="divide-y divide-rule rounded-lg border border-rule">
-            <Row label="Thread">{outcome.thread_id}</Row>
-            {traceId && (
-              <Row label={<TermHint k="runDetails.trace" className={TERM}>Trace id</TermHint>}>
-                <span className="flex flex-wrap items-center gap-2">
-                  {traceId}
-                  <ControlHint k="runDetails.copy"><button onClick={() => void copy(traceId)} className={`${BUTTON.quiet} font-sans`}>Copy</button></ControlHint>
-                  <span role="status" className="font-sans text-fg-muted">{copied}</span>
+            <Row label="Status"><CodeValue words={pill.label} raw={outcome.status} tone={pill.tone} /></Row>
+            <Row label="Thread"><IdValue id={outcome.thread_id} /></Row>
+            {traceId && <Row label={<TermHint k="runDetails.trace" className={TERM}>Trace id</TermHint>}><IdValue id={traceId} /></Row>}
+            {release && <Row label={<TermHint k="runDetails.release" className={TERM}>Agent and release</TermHint>}><span className="font-mono text-xs">{release}</span></Row>}
+            {src.books_source && (
+              <Row label="Books">
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <Chip tone="neutral">{humanize(src.books_source.kind)}</Chip>
+                  {src.books_source.seed != null && <span className="font-mono text-xs text-fg-muted">seed {src.books_source.seed}</span>}
+                  {src.books_source.note && <span className="basis-full text-fg-muted">{src.books_source.note}</span>}
                 </span>
               </Row>
             )}
-            {release && <Row label={<TermHint k="runDetails.release" className={TERM}>Agent and release</TermHint>}>{release}</Row>}
-            <Row label="Status">{outcome.status}</Row>
-            {src.books_source && <Row label="Books">{[src.books_source.kind, src.books_source.seed && `seed ${src.books_source.seed}`, src.books_source.note].filter(Boolean).join(" · ")}</Row>}
-            {report?.reason && <Row label="Ledger reason">{report.reason}</Row>}
-            {report?.errors.map((e) => <Row key={e} label="Error">{e}</Row>)}
+            {report?.reason && <Row label="Ledger reason"><Reason code={report.reason} /></Row>}
+            {report?.errors.map((e) => <Row key={e} label="Error"><Reason code={e} /></Row>)}
           </dl>
         </Block>
 
         {src.entries.length > 0 && (
           <Block title="Entries and tool calls">
-            <ul className="divide-y divide-rule rounded-lg border border-rule">
-              {src.entries.map((e) => {
-                const p = report?.posted.find((x) => x.id === e.id);
-                const outcomeText = !report ? "not posted yet: waiting for a decision" : !p ? "post_journal_entry not called (not approved)" : p.ok ? "post_journal_entry: ok" : `post_journal_entry: ${outcomeWords(p.error).code}`;
-                return (
-                  <li key={e.id} className="space-y-0.5 px-3 py-2">
-                    <p className="font-medium">{e.memo}</p>
-                    <p className="break-all font-mono text-xs text-fg-muted">{e.id} · from {e.source} · {e.status}</p>
-                    <p className={`font-mono text-xs ${p && !p.ok ? "text-bad" : p?.ok ? "text-good" : "text-fg-muted"}`}>{outcomeText}</p>
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="overflow-hidden rounded-lg border border-rule">
+              <table className="w-full text-left">
+                <thead className="bg-surface-muted text-xs font-semibold text-fg-muted">
+                  <tr>
+                    <th scope="col" className="px-3 py-1.5">Entry</th>
+                    <th scope="col" className="px-3 py-1.5">Tool</th>
+                    <th scope="col" className="px-3 py-1.5">Outcome</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-rule">
+                  {src.entries.map((e) => {
+                    const p = report?.posted.find((x) => x.id === e.id);
+                    const [words, tone]: [string, Tone] = !report ? ["Waiting", "blue"] : !p ? ["Not called", "neutral"] : p.ok ? ["Posted", "green"] : ["Refused", "red"];
+                    return (
+                      <tr key={e.id} className="align-top">
+                        <td className="min-w-0 px-3 py-2">
+                          <p className="font-medium leading-snug">{e.memo}</p>
+                          <p className="mt-0.5 flex flex-wrap gap-x-2 font-mono text-xs text-fg-muted"><span title={e.id}>{e.id}</span><span>{humanize(e.status)}</span></p>
+                        </td>
+                        <td className="px-3 py-2 font-mono text-xs">{report && p ? TOOL : <span className="text-fg-muted">—</span>}</td>
+                        <td className="px-3 py-2">
+                          <Chip tone={tone}>{words}</Chip>
+                          {p && !p.ok && <span className="mt-0.5 block font-mono text-xs text-bad">{outcomeWords(p.error).code}</span>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </Block>
         )}
 
@@ -127,10 +155,12 @@ export default function CloseEngineeringDrawer({ outcome, onClose }: { outcome: 
           <Block title="Explanation checks">
             <ul className="divide-y divide-rule rounded-lg border border-rule">
               {src.commentary.map((c) => (
-                <li key={c.account} className="flex flex-wrap items-baseline justify-between gap-x-3 px-3 py-2">
+                <li key={c.account} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2">
                   <span>{accountLabel(c.account, src.accounts)}</span>
-                  <span className="font-mono text-xs text-fg-muted">
-                    {c.grounded ? "passed" : "withheld"} · {c.citations.length} sources{c.verifier_model ? ` · verifier ${c.verifier_model}` : ""}
+                  <span className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+                    <Chip tone={c.grounded ? "green" : "red"}>{c.grounded ? "Passed" : "Withheld"}</Chip>
+                    <span>{c.citations.length} sources</span>
+                    {c.verifier_model && <span>checked by {modelName(c.verifier_model)}</span>}
                   </span>
                 </li>
               ))}
@@ -142,10 +172,10 @@ export default function CloseEngineeringDrawer({ outcome, onClose }: { outcome: 
           <Block title="Anomaly scorer">
             {look.scorer ? (
               <dl className="divide-y divide-rule rounded-lg border border-rule">
-                <Row label="Model">{look.scorer.name} {look.scorer.version}</Row>
-                <Row label="Fitted on">{look.scorer.history_lines} lines of history</Row>
-                <Row label="Training data">{look.scorer.history_source}</Row>
-                <Row label="History hash">{look.scorer.history_hash}</Row>
+                <Row label="Model"><span className="font-mono text-xs">{look.scorer.name} {look.scorer.version}</span></Row>
+                <Row label="Fitted on"><span className="tabular">{look.scorer.history_lines.toLocaleString("en-US")}</span> lines of history</Row>
+                <Row label="Training data"><span className="font-mono text-xs">{look.scorer.history_source}</span></Row>
+                <Row label="History hash"><IdValue id={look.scorer.history_hash} /></Row>
               </dl>
             ) : (
               <p className="text-fg-muted">{look.note || "No scorer ran for this close."}</p>

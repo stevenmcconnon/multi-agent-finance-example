@@ -37,10 +37,10 @@ export default function HitlCard({ tool, arguments: args, reason, decided, busy,
         )}
         {decided === undefined ? (
           <div className="flex flex-wrap gap-2">
-            <ControlHint k={busy ? "common.busy" : "hitl.approve"} disabled={busy}><button disabled={busy} onClick={() => onDecide(true)} className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent hover:opacity-90 disabled:opacity-50">
+            <ControlHint k={busy ? "common.busy" : "hitl.approve"} disabled={busy}><button disabled={busy} onClick={() => onDecide(true)} className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent hover:opacity-90 disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-fg-muted disabled:ring-1 disabled:ring-inset disabled:ring-rule">
               Approve
             </button></ControlHint>
-            <ControlHint k={busy ? "common.busy" : "hitl.deny"} disabled={busy}><button disabled={busy} onClick={() => onDecide(false)} className="rounded-lg border border-rule bg-surface px-4 py-2 text-sm font-medium hover:bg-surface-muted disabled:opacity-50">
+            <ControlHint k={busy ? "common.busy" : "hitl.deny"} disabled={busy}><button disabled={busy} onClick={() => onDecide(false)} className="rounded-lg border border-rule bg-surface px-4 py-2 text-sm font-medium hover:bg-surface-muted disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-fg-muted disabled:ring-1 disabled:ring-inset disabled:ring-rule">
               Deny
             </button></ControlHint>
           </div>

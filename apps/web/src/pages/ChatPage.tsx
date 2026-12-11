@@ -215,7 +215,7 @@ export default function ChatPage() {
         <div className="ml-auto flex items-center gap-3">
           {engineering && !empty && <TermHint k="chat.thread" className="hidden max-w-56 truncate font-mono text-xs text-fg-muted sm:inline-block">thread {threadId}</TermHint>}
           {!empty && (
-            <ControlHint k={busy ? "common.busy" : "chat.newThread"} disabled={busy}><button onClick={newThread} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg border border-rule bg-surface px-3 py-1.5 text-sm font-medium hover:border-accent hover:text-accent disabled:opacity-50">
+            <ControlHint k={busy ? "common.busy" : "chat.newThread"} disabled={busy}><button onClick={newThread} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg border border-rule bg-surface px-3 py-1.5 text-sm font-medium hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-fg-muted disabled:ring-1 disabled:ring-inset disabled:ring-rule">
               <Icon name="plus" /> New conversation
             </button></ControlHint>
           )}
@@ -267,7 +267,7 @@ export default function ChatPage() {
                   disabled={busy}
                   className="min-w-0 flex-1 bg-transparent py-1.5 outline-none placeholder:text-fg-muted focus-visible:outline-none"
                 />
-                <ControlHint k={busy ? "common.busy" : !question.trim() ? "chat.askEmpty" : "chat.ask"} disabled={busy || !question.trim()}><button type="submit" disabled={busy || !question.trim()} className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent hover:opacity-90 disabled:opacity-40">
+                <ControlHint k={busy ? "common.busy" : !question.trim() ? "chat.askEmpty" : "chat.ask"} disabled={busy || !question.trim()}><button type="submit" disabled={busy || !question.trim()} className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent hover:opacity-90 disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-fg-muted disabled:ring-1 disabled:ring-inset disabled:ring-rule">
                   Ask <Icon name="arrow" />
                 </button></ControlHint>
               </div>

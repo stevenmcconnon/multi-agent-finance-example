@@ -5,11 +5,12 @@ export const CARD = "min-w-0 rounded-card border border-rule bg-surface p-4 text
 /** A figure in a column: digits line up, never wrap. */
 export const NUM = "tabular whitespace-nowrap text-right";
 /** Small uppercase label above a group. */
-export const EYEBROW = "text-[11px] font-semibold uppercase tracking-[0.12em] text-fg-muted";
+export const EYEBROW = "text-xs font-semibold uppercase tracking-[0.12em] text-fg-muted";
 /** A figure that opens its record (dotted underline: see Hint.tsx). */
 export const FIGURE = `rounded underline decoration-dotted decoration-fg-muted/60 underline-offset-[3px] hover:decoration-accent ${FOCUS}`;
 
-const BTN = `inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS}`;
+// Disabled reads as muted, not faded: a flat muted fill with readable muted text, whatever the button's own colours.
+const BTN = `inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:border-rule disabled:bg-surface-muted disabled:text-fg-muted disabled:shadow-none disabled:ring-1 disabled:ring-inset disabled:ring-rule ${FOCUS}`;
 export const BUTTON = {
   primary: `${BTN} bg-accent text-on-accent shadow-card hover:bg-accent/90`,
   secondary: `${BTN} border border-rule bg-surface text-fg hover:bg-surface-muted`,

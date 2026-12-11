@@ -19,7 +19,6 @@ export const HINTS = {
   "login.dev": "Demo only: pick a person to see what each one may read and do.",
 
   "common.busy": "Wait for the current step to finish.",
-  "common.preparerLocked": "You prepared this close, so a different person must decide it. Switch to another approver.",
 
   "chat.thread": "The conversation's identifier. Follow-up questions stay in the same thread.",
   "chat.replay": "Step through every checkpoint the agents saved for this conversation.",
@@ -89,12 +88,13 @@ export const HINTS = {
   "books.synthetic": "These books were made up by the demo from a fixed seed. They are not a real company's records.",
   "books.sample": "Sample books written for this demo, with planted exceptions. They are not a real company's records.",
   "close.howPrepared": "Engineering view: which agent did what for this close, with ids, tool calls and models.",
+  "close.switchApprover": "Demo only: sign in as the approver, who may decide this close.",
   "close.runAgain": "Prepare this month's close again. Entries that already posted stay posted.",
 
   "status.red": "Something stops this close: a failure or an item that blocks it.",
   "status.amber": "A person has to act before this close can finish.",
   "status.green": "The close is finished. Approved entries are posted to the books.",
-  "status.blue": "Waiting for your decision. Nothing posts until you submit.",
+  "status.blue": "Waiting for an approver's decision. Nothing posts until it is submitted.",
   "status.neutral": "The close's current state.",
   "summary.preparedBy": "The person who drafted these entries. A different person must approve them.",
   "summary.jump": "Jump to this part of the page.",
@@ -154,7 +154,6 @@ export const HINTS = {
   "posted.earlier": "Already written to the ledger in an earlier run. Shown for reference only.",
   "runDetails.release": "Which version of the agent code, and which rollout group, produced this run.",
   "runDetails.trace": "The identifier that finds every step of this run in the tracing tool.",
-  "runDetails.copy": "Copy the trace identifier to the clipboard.",
 } as const satisfies Record<string, string>;
 
 export type HintKey = keyof typeof HINTS;

@@ -20,12 +20,13 @@ import PostedEarlier from "@/components/close/PostedEarlier";
 import ReviewExtras from "@/components/close/ReviewExtras";
 import Section from "@/components/close/Section";
 import SourcePanel from "@/components/close/SourcePanel";
-import { AUTH_MODE, PERSONAS, decideClose, startClose } from "@/lib/api";
+import { AUTH_MODE, PERSONAS, decideClose, errorMessage, startClose, switchPersona } from "@/lib/api";
 import { allOpened, approveRemaining, buildDecision, canSubmit, decisionCounts, isDecided, nextUndecided, separationBlock, type Marks, type Notes } from "@/lib/closeDecision";
 import { entryState, periodLabel, postedState, resultBanner, statusPill, triage, viewOf, type SummaryCount } from "@/lib/close";
-import { pendingGate, reportGate, statusTiles, type Gate } from "@/lib/closeGate";
+import { pendingGate, personName, reportGate, statusTiles, type Gate } from "@/lib/closeGate";
 import type { Source } from "@/lib/closeSources";
 import { useEngineering } from "@/lib/engineering";
+import { totalText } from "@/lib/money";
 import { labelFor, monthIssue } from "@/lib/periods";
 import { useCloseReview } from "@/lib/useCloseReview";
 import { useStartChoice } from "@/lib/useStartChoice";
@@ -91,10 +92,10 @@ export default function ClosePage() {
   const t = view ? triage(view) : null;
   const meta = (report ?? pkg) ?? null;
 
-  // the decision bar sits over the bottom of a narrow screen: keep focused and scrolled-to content clear of it
+  // the decision bar sits over the bottom of a narrow screen: keep focused and scrolled-to content clear of its one row
   useEffect(() => {
     if (!pkg) return;
-    document.documentElement.style.scrollPaddingBottom = "8rem";
+    document.documentElement.style.scrollPaddingBottom = "5rem";
     return () => void (document.documentElement.style.scrollPaddingBottom = "");
   }, [pkg]);
 
@@ -190,6 +191,8 @@ export default function ClosePage() {
 
   const jump = (key: SummaryCount["key"]) => {
     const el = document.getElementById(SECTION_ID[key]);
+    const folded = el?.querySelector<HTMLDetailsElement>(":scope > details");
+    if (folded) folded.open = true; // a collapsed section opens when its tile is chosen
     el?.scrollIntoView();
     el?.focus({ preventScroll: true });
   };
@@ -213,11 +216,11 @@ export default function ClosePage() {
   };
 
   const ready = outcome && busy !== "running" && busy !== "loading";
-  const pill = outcome && t ? statusPill(outcome.status, t.blockers.length, !!blockedBy) : null;
-  const tiles = t ? statusTiles(t, !!pkg) : [];
+  const pill = outcome && t ? statusPill(outcome.status, t.blockers.length) : null;
+  const tiles = t ? statusTiles(t, !!pkg, report) : [];
   const entityName = menu?.entities.find((x) => x.entity === (meta?.entity ?? entity))?.name || meta?.entity || entity;
   const gate: Gate = pkg
-    ? pendingGate({ me, preparedBy: pkg.prepared_by, switchTo: APPROVER, blockers: t?.blockers.length ?? 0, ids, marks, notes, posting: busy === "deciding" })
+    ? pendingGate({ me, preparedBy: pkg.prepared_by, blockers: t?.blockers.length ?? 0, ids, marks, notes, posting: busy === "deciding" })
     : report
       ? reportGate(report)
       : busy === "running"
@@ -233,6 +236,7 @@ export default function ClosePage() {
           menu={menu}
           entity={meta?.entity ?? entity}
           selected={railSelected}
+          current={meta?.period === railSelected ? pill : null}
           busy={busy === "running" || busy === "deciding"}
           onEntity={(e) => {
             setEntity(e);
@@ -270,7 +274,7 @@ export default function ClosePage() {
           {ready && t && (
             <>
               {t.blockers.length > 0 && (
-                <Section id={SECTION_ID.blockers} title="Blocks the close" count={t.blockers.length} empty="" lead="The close cannot finish until a person resolves these.">
+                <Section id={SECTION_ID.blockers} title="Blocking issues" count={t.blockers.length} empty="" lead="The close cannot finish until a person resolves these.">
                   <ul className={`${LIST} border-bad/40 bg-surface shadow-card`}>{t.blockers.map(finding)}</ul>
                 </Section>
               )}
@@ -292,7 +296,8 @@ export default function ClosePage() {
                       note={notes[e.id] ?? ""}
                       noteSaved={isDecided(e.id, marks, notes)}
                       canAct={canAct}
-                      lock={blockedBy ? "common.preparerLocked" : busy ? "common.busy" : null}
+                      viewOnly={!!blockedBy}
+                      lock={busy ? "common.busy" : null}
                       noteRef={noteBox}
                       onSelect={() => select(i)}
                       onShow={show}
@@ -306,14 +311,14 @@ export default function ClosePage() {
                 {pkg && <EntriesOverview pkg={pkg} />}
               </Section>
               {meta && <PostedEarlier entries={meta.posted_earlier} accounts={accounts} onShow={show} />}
-              <Section id={SECTION_ID.people} title="Needs a person" count={t.people.length} empty="Nothing needs a person." lead={t.people.length ? "A person checks these. They do not stop the entries from being decided." : undefined}>
+              <Section id={SECTION_ID.people} title="Needs review" count={t.people.length} empty="Nothing needs review." lead={t.people.length ? "Review these items; they do not prevent entry approval." : undefined}>
                 <ul className={`${LIST} bg-surface shadow-card`}>{t.people.map(finding)}</ul>
               </Section>
               <Section title="Variance explanations" count={t.explanations.length} empty="No change from last month needed an explanation." lead={t.explanations.length ? "Written from the ledger and policy, checked against the books. Numbered chips open each source." : undefined}>
                 <ul className="space-y-3">{t.explanations.map((c) => <ExplanationCard key={c.account} commentary={c} accounts={accounts} onShow={show} />)}</ul>
               </Section>
               {pkg && <ReviewExtras pkg={pkg} onShow={show} />}
-              <Section id={SECTION_ID.timing} title="Timing, no entry" count={t.timing.length} empty="No timing items." lead={t.timing.length ? "For information: these clear on their own next month." : undefined}>
+              <Section id={SECTION_ID.timing} title="Timing items" count={t.timing.length} folded={totalText(t.timing.map((f) => f.amount_cents))} empty="No timing items." lead={t.timing.length ? "For information: these clear on their own next month. No entry is needed." : undefined}>
                 <ul className={`${LIST} bg-surface-muted/40`}>{t.timing.map(finding)}</ul>
               </Section>
             </>
@@ -331,7 +336,7 @@ export default function ClosePage() {
                   locked: !!blockedBy,
                   canAct,
                   allOpened: allOpened(ids, seen),
-                  openedText: `Open every entry before approving them all (${ids.filter((id) => seen.has(id)).length} of ${ids.length} opened).`,
+                  unopened: ids.filter((id) => !seen.has(id)).length,
                   busy: busy === "deciding",
                   ready: canSubmit(ids, marks, notes),
                   empty: ids.length === 0,
@@ -345,6 +350,7 @@ export default function ClosePage() {
           }}
           onSubmit={submit}
           onRunAgain={ready && report && report.status !== "closed" ? () => runClose(report.entity, report.period) : undefined}
+          switchTo={APPROVER && me !== APPROVER ? { name: personName(APPROVER), run: () => void switchPersona(APPROVER).catch((e) => setError({ message: errorMessage(e), retry: false })) } : null}
         />
       </div>
 

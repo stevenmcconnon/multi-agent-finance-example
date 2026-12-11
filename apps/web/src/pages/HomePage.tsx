@@ -12,13 +12,14 @@ import { PERSONA_CAN, displayName, modelsLabel } from "@/lib/present";
 import type { Config, Principal } from "@/lib/schemas";
 import { EXAMPLES } from "@/lib/examples";
 
-type Card = { to: string; title: string; line: string; icon: IconName; eyebrow: string };
+// `action` is the link's own words: what clicking does. The first card is where a demo starts.
+type Card = { to: string; title: string; line: string; icon: IconName; eyebrow: string; action: string };
 const CARDS: Card[] = [
-  { to: "/close?entity=acme-us&period=2026-11", eyebrow: "Month-end close", title: "Review November's close", line: "Three entries to approve, a variance explanation and items for a person.", icon: "ledger" },
-  { to: "/close?entity=acme-us&period=2026-12", eyebrow: "Year-end close", title: "Close the fiscal year", line: "December closes in two runs; the second proposes the closing entry.", icon: "calendar" },
-  { to: "/close?entity=acme-us&period=2026-08", eyebrow: "Month-end close", title: "A clean month", line: "August reconciles with nothing to fix: see what a quiet close looks like.", icon: "check" },
-  { to: `/chat?q=${encodeURIComponent(EXAMPLES[0].q)}`, eyebrow: "Ask", title: "Ask about a filing", line: `Runs “${EXAMPLES[0].q}” and shows the cited answer.`, icon: "chat" },
-  { to: "/documents", eyebrow: "Documents", title: "Your documents", line: "Every filing and policy your role may read.", icon: "docs" },
+  { to: "/close?entity=acme-us&period=2026-11", eyebrow: "Month-end close", title: "Review November's close", line: "Three entries to approve, a variance explanation and items to review.", icon: "ledger", action: "Review close" },
+  { to: "/close?entity=acme-us&period=2026-12", eyebrow: "Year-end close", title: "Close the fiscal year", line: "December closes in two runs; the second proposes the closing entry.", icon: "calendar", action: "Start year-end" },
+  { to: "/close?entity=acme-us&period=2026-08", eyebrow: "Month-end close", title: "A clean month", line: "August reconciles with nothing to fix: see what a quiet close looks like.", icon: "check", action: "View clean close" },
+  { to: `/chat?q=${encodeURIComponent(EXAMPLES[0].q)}`, eyebrow: "Ask", title: "Ask about a filing", line: `Runs “${EXAMPLES[0].q}” and shows the cited answer.`, icon: "chat", action: "Ask this question" },
+  { to: "/documents", eyebrow: "Documents", title: "Your documents", line: "Every filing and policy your role may read.", icon: "docs", action: "Browse documents" },
 ];
 
 const hour = new Date().getHours();
@@ -74,18 +75,19 @@ export default function HomePage() {
           <Link
             key={c.title}
             to={c.to}
-            className={`group flex flex-col rounded-card border border-rule bg-surface p-5 shadow-card transition hover:-translate-y-0.5 hover:border-accent hover:shadow-pop ${i === 3 ? "lg:col-span-2" : ""}`}
+            className={`group flex flex-col rounded-card border bg-surface p-5 shadow-card transition hover:-translate-y-0.5 hover:border-accent hover:shadow-pop ${i === 0 ? "border-rule border-t-accent border-t-[3px]" : "border-rule"} ${i === 3 ? "lg:col-span-2" : ""}`}
           >
             <span className="flex items-center gap-3">
               <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent-soft text-accent">
                 <Icon name={c.icon} className="h-5 w-5" />
               </span>
               <span className="text-xs font-semibold tracking-[0.12em] text-fg-muted uppercase">{c.eyebrow}</span>
+              {i === 0 && <span className="ml-auto rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent">Start here</span>}
             </span>
             <span className="mt-4 text-lg font-semibold">{c.title}</span>
             <span className="mt-1 flex-1 text-sm text-fg-muted">{c.line}</span>
             <span className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-accent">
-              Open <Icon name="arrow" className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+              {c.action} <Icon name="arrow" className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </span>
           </Link>
         ))}

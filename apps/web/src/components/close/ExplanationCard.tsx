@@ -1,12 +1,14 @@
 // One variance explanation as prose (paragraphs, bullet lists, numbered source chips), or a "needs a person" state when
-// verification withheld it. Display only: it never edits the text; lib/closeProse.ts splits it.
+// verification withheld it. Display only: lib/closeProse.ts splits the text and, in the product view, drops the quoted
+// earlier-close sentence that the Remembered summary line stands for.
 import { Fragment } from "react";
 import Chip from "@/components/Chip";
 import { ControlHint } from "@/components/Hint";
 import Icon from "@/components/Icon";
 import { explanationNotes } from "@/lib/close";
-import { proseBlocks, type Inline } from "@/lib/closeProse";
+import { proseBlocks, withoutRemembered, type Inline } from "@/lib/closeProse";
 import { accountLabel, commentarySource, type Source } from "@/lib/closeSources";
+import { useEngineering } from "@/lib/engineering";
 import type { Commentary } from "@/lib/schemas";
 import LookChip from "./LookChip";
 import Remembered from "./Remembered";
@@ -14,6 +16,8 @@ import { BUTTON, CARD, FOCUS } from "./styles";
 
 export default function ExplanationCard({ commentary: c, accounts, onShow }: { commentary: Commentary; accounts: Record<string, string>; onShow: (s: Source, el: HTMLElement) => void }) {
   const label = accountLabel(c.account, accounts);
+  const engineering = useEngineering();
+  const text = engineering ? c.text : withoutRemembered(c.text);
   const inline = (parts: Inline[]) =>
     parts.map((p, i) =>
       typeof p === "string" ? (
@@ -32,7 +36,7 @@ export default function ExplanationCard({ commentary: c, accounts, onShow }: { c
       </div>
       {c.grounded ? (
         <div className="max-w-[68ch] space-y-2.5 leading-relaxed">
-          {proseBlocks(c.text).map((b, i) =>
+          {proseBlocks(text).map((b, i) =>
             b.kind === "p" ? (
               <p key={i} className="break-words">{inline(b.parts)}</p>
             ) : (
@@ -51,7 +55,7 @@ export default function ExplanationCard({ commentary: c, accounts, onShow }: { c
           </p>
         </div>
       )}
-      {explanationNotes(c).map((n) => <Remembered key={`${n.period}-${n.quote}`} {...n} />)}
+      {explanationNotes(c).map((n) => <Remembered key={`${n.period}-${n.quote}`} verb="accepted" {...n} />)}
       {c.citations.length > 0 && (
         <ControlHint k="explanation.sources"><button onClick={(e) => onShow(commentarySource(c, accounts), e.currentTarget)} className={BUTTON.quiet}>
           <Icon name="docs" className="h-3.5 w-3.5" />

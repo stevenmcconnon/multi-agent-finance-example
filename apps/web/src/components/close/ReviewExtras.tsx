@@ -1,9 +1,10 @@
-// The "Still unexplained" and "Worth a look" parts of a package under review. Display only: the model's ranking is a
+// The "Unexplained variances" and "Suggested review" parts of a package under review. Display only: the model's ranking is a
 // suggestion, not a verdict; how it was scored is in the engineering drawer.
 import { accountLabel, SUGGESTION, varianceSource, worthSource, type Source } from "@/lib/closeSources";
 import { ControlHint } from "@/components/Hint";
 import Icon from "@/components/Icon";
 import { useEngineering } from "@/lib/engineering";
+import { totalText } from "@/lib/money";
 import DrCr from "./DrCr";
 import type { ClosePackage } from "@/lib/schemas";
 import { Time } from "./Remembered";
@@ -19,7 +20,7 @@ export default function ReviewExtras({ pkg, onShow }: { pkg: ClosePackage; onSho
   return (
     <>
       {variances.length > 0 && (
-        <Section title="Still unexplained" count={variances.length} empty="" lead="Changes from last month large enough to need a written reason. A person writes these.">
+        <Section title="Unexplained variances" count={variances.length} empty="" lead="Changes from last month large enough to need a written reason. A person writes these.">
           <ul className={LIST}>
             {variances.map((v) => (
               <li key={v.account} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
@@ -36,7 +37,7 @@ export default function ReviewExtras({ pkg, onShow }: { pkg: ClosePackage; onSho
         </Section>
       )}
       {look && (
-        <Section title="Worth a look" count={look.items.length} empty={look.note || "Nothing stood out."} lead={<span className="inline-flex items-center gap-1.5"><Icon name="info" className="h-3.5 w-3.5 text-info" />{SUGGESTION}</span>}>
+        <Section title="Suggested review" count={look.items.length} folded={totalText(look.items.map((i) => i.amount_cents))} empty={look.note || "Nothing stood out."} lead={<span className="inline-flex items-center gap-1.5"><Icon name="info" className="h-3.5 w-3.5 text-info" />{SUGGESTION}</span>}>
           <ul className={LIST}>
             {look.items.map((i) => (
               <li key={`${i.account}-${i.date}-${i.amount_cents}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3">

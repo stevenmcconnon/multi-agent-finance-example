@@ -11,8 +11,6 @@ export const personName = (id: string) => id.charAt(0).toUpperCase() + id.slice(
 type Pending = {
   me?: string;
   preparedBy: string;
-  /** A person who may decide instead, when the screen can switch to them (the demo's persona switcher). */
-  switchTo?: string | null;
   blockers: number;
   ids: string[];
   marks: Marks;
@@ -21,13 +19,11 @@ type Pending = {
 };
 
 /** What a close waiting for approval needs next, in one sentence, first reason first. */
-export function pendingGate({ me, preparedBy, switchTo, blockers, ids, marks, notes, posting }: Pending): Gate {
+export function pendingGate({ me, preparedBy, blockers, ids, marks, notes, posting }: Pending): Gate {
   if (posting) return { tone: "blue", text: "Posting your decision. Waiting for the ledger…" };
   if (!me) return { tone: "amber", text: "We could not confirm who is signed in, so approval is locked. Reload the page." };
-  if (me === preparedBy) {
-    const to = switchTo && switchTo !== me ? ` Switch to ${personName(switchTo)}.` : "";
-    return { tone: "amber", text: `${personName(preparedBy)} prepared this close, so another approver must decide.${to}` };
-  }
+  // the rail offers the switch itself, as a button, when the demo can switch person
+  if (me === preparedBy) return { tone: "amber", text: `${personName(preparedBy)} prepared this close, so another approver must decide.` };
   if (blockers) return { tone: "red", text: `${plural(blockers, "item blocks", "items block")} the close. A person must resolve ${blockers === 1 ? "it" : "them"} first.` };
   if (!ids.length) return { tone: "blue", text: "Nothing to approve. Confirm to close the period with no entries." };
   const c = decisionCounts(ids, marks, notes);
@@ -43,12 +39,21 @@ export const reportGate = (r: CloseReport): Gate =>
   r.status === "closed" ? { tone: "green", text: "Closed. Nothing more to do for this period." } : { tone: resultBanner(r).tone, text: resultBanner(r).next };
 
 export type Tile = SummaryCount & { label: string; tone: Tone };
-const LABEL: Record<SummaryCount["key"], string> = { entries: "To approve", people: "Need a person", blockers: "Block the close", timing: "Timing items" };
+// the same words as the section headings on the page
+const LABEL: Record<SummaryCount["key"], string> = { entries: "To approve", people: "Needs review", blockers: "Blocking issues", timing: "Timing items" };
+
+/** The entries tile of a decided close: what did not post leads, so it matches the result banner. */
+function entriesTile(c: SummaryCount, report?: CloseReport): Tile {
+  const unresolved = report ? report.entries.filter((e) => !report.posted.some((p) => p.id === e.id && p.ok)).length : 0;
+  if (!unresolved) return { ...c, label: "Entries", tone: "neutral" };
+  const label = report!.posted.some((p) => !p.ok) ? "Not posted" : "Not approved";
+  return { key: "entries", n: unresolved, label, text: `${unresolved} ${label.toLowerCase()}`, tone: "amber" };
+}
 
 /** The four status tiles, in summaryCounts' order; a count above zero takes its colour, zero stays quiet. */
-export function statusTiles(t: ReturnType<typeof triage>, pending: boolean): Tile[] {
+export function statusTiles(t: ReturnType<typeof triage>, pending: boolean, report?: CloseReport): Tile[] {
   const tone: Record<SummaryCount["key"], Tone> = { blockers: "red", people: "amber", entries: pending ? "blue" : "neutral", timing: "neutral" };
-  return summaryCounts(t, pending).map((c) => ({ ...c, label: c.key === "entries" && !pending ? "Entries" : LABEL[c.key], tone: c.n ? tone[c.key] : "neutral" }));
+  return summaryCounts(t, pending).map((c) => (c.key === "entries" && !pending ? entriesTile(c, report) : { ...c, label: LABEL[c.key], tone: c.n ? tone[c.key] : "neutral" }));
 }
 
 const STATE: Record<PeriodState, { label: string; tone: Tone }> = {

@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setEngineering } from "@/lib/engineering";
 import { Commentary } from "@/lib/schemas";
 import { click, mount } from "@/test/mount";
 import ExplanationCard from "./ExplanationCard";
@@ -41,5 +43,34 @@ describe("a variance explanation", () => {
     const box = mount(<ul><ExplanationCard commentary={c} accounts={{}} onShow={() => {}} /></ul>);
     expect(box.textContent).toContain("Needs a person to explain.");
     expect(box.textContent).not.toContain("Cloudhost");
+  });
+});
+
+// Acme US, November 2026, as the API sends it: the writer quoted the July close's masked explanation as marker [2]
+const MEMORY_TEXT =
+  'Software expense was $8,100.00 in 2026-11 against $5,000.00 in the prior month, a change of +$3,100.00 (62.0%). [1] In an earlier close (July) a controller accepted this explanation of Software expense, figures omitted: "Software expense was [earlier figure] in [earlier date] against [earlier figure] in the prior month. [2] Software expense includes $4,400.00 posted 2026-11-15 for Cloudhost hosting for November. [3]';
+const remembered = { period: "2026-07", name: "Software expense", decided_by: "carol", decided_on: "2026-12-11", text: "Software expense was [earlier figure] in [earlier date]." };
+
+describe("an explanation that remembers an earlier close", () => {
+  afterEach(() => act(() => setEngineering(false)));
+  const card = () => {
+    const c = Commentary.parse({ account: "6100", text: MEMORY_TEXT, grounded: true, citations: [1, 2, 3].map(citation), from_earlier_closes: [remembered] });
+    return mount(<ul><ExplanationCard commentary={c} accounts={{ "6100": "Software expense" }} onShow={() => {}} /></ul>);
+  };
+
+  it("summarises it in the product view: no placeholders, no wall-clock date, and the other chips keep their numbers", () => {
+    const box = card();
+    const text = visible(box);
+    expect(text).not.toMatch(/\[earlier (figure|date)\]|In an earlier close \(July\)|Dec 11/);
+    expect(text).toContain("A similar explanation was accepted in an earlier close (July 2026). Amounts and dates are hidden.");
+    expect(text).toContain("Accepted by Carol");
+    expect([...box.querySelectorAll("button[aria-label^='Open source']")].map((b) => b.getAttribute("aria-label"))).toEqual(["Open source 1", "Open source 3"]);
+  });
+
+  it("shows the stored masked text, its marker and the decision date in the engineering view", () => {
+    act(() => setEngineering(true));
+    const text = visible(card());
+    expect(text).toContain("[earlier figure]");
+    expect(text).toContain("Dec 11, 2026");
   });
 });

@@ -1,8 +1,7 @@
-// Sign-in: what the product is in one line, then the three demo people as clear choices (local mode) or the Amazon
+// Sign-in (the header already carries the product name): what the product is in one line, then the three demo people as clear choices (local mode) or the Amazon
 // Cognito sign-in button. Shows why the person landed here when a session expired (the shell passes the notice).
 import { useLocation, useNavigate } from "react-router-dom";
 import { useState } from "react";
-import { Mark, PRODUCT } from "@/components/Brand";
 import { TermHint, TERM } from "@/components/Hint";
 import Icon from "@/components/Icon";
 import { AUTH_MODE, PERSONAS, devToken, errorMessage, setToken } from "@/lib/api";
@@ -36,11 +35,8 @@ export default function LoginPage() {
   return (
     <div className="mx-auto grid w-full max-w-5xl flex-1 items-center gap-10 px-4 py-10 sm:px-6 lg:grid-cols-[1fr_26rem] lg:py-16">
       <div>
-        <div className="flex items-center gap-3">
-          <Mark className="h-10 w-10" />
-          <span className="text-xl font-semibold tracking-tight">{PRODUCT}</span>
-        </div>
-        <h1 className="mt-6 text-3xl font-semibold tracking-tight sm:text-4xl">The finance team’s agent workspace.</h1>
+        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-accent">Finance operations workspace</p>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">The finance team’s agent workspace.</h1>
         <p className="mt-3 max-w-xl text-lg text-fg-muted">Close the books and answer questions about company filings with a team of agents that cite their work and wait for your approval.</p>
         <ul className="mt-8 hidden space-y-3 sm:block">
           {POINTS.map((p) => (
@@ -58,7 +54,7 @@ export default function LoginPage() {
         {AUTH_MODE === "local" ? (
           <>
             <p className="mt-1 text-sm text-fg-muted">
-              <TermHint k="login.dev" className={TERM}>Choose a demo person</TermHint>. Each one sees and may do different things.
+              <TermHint k="login.dev" className={TERM}>Choose a demo person</TermHint>. Each demo role has different access and responsibilities.
             </p>
             <div className="mt-4 space-y-2">
               {PERSONAS.map((p) => (

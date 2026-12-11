@@ -11,6 +11,44 @@ export function modelName(id: string): string {
 /** "" for the placeholder the ingest pipeline gives text before the first heading. */
 export const sectionLabel = (section?: string | null) => (!section || section.trim().toLowerCase() === "preamble" ? "" : section);
 
+// The Researcher's structured lines (filing_assistant/evidence.py `fact_line` and its citation section, and
+// agents/fact_selection.py `change_line`) carry the exact value, the XBRL (eXtensible Business Reporting Language)
+// concept and the tool name for engineers. The product view reads them without that; the engineering view shows them whole.
+const FACT_NOTE = / \((?:USD(?:\/shares)? -?[\d,]+(?:\.\d+)?; )?XBRL concept \w+\)/g;
+const CALCULATOR_NOTE = /, computed by the calculator tool(?=\.)/g;
+/** "$478.83 billion (USD 478,834,000,000; XBRL concept Revenues)." -> "$478.83 billion.": only that exact bracket goes. */
+export const plainFigures = (text: string) => text.replace(FACT_NOTE, "").replace(CALCULATOR_NOTE, "");
+
+/** A citation's section in plain words: a reported XBRL fact and the calculator's line name no concept or tool. `n` is the citation's number. */
+export function plainSection(section: string | null | undefined, n: number): string {
+  const s = sectionLabel(section);
+  const fact = /^XBRL fact \w+, (period ended|as of) (\d{4}-\d{2}-\d{2})$/.exec(s);
+  if (fact) return `Reported figure, ${fact[1]} ${readableDate(fact[2])}`;
+  // the calculator's line always follows the two facts it was computed from (filing_assistant/agents/researcher.py)
+  if (s === "Calculator: derived from the two facts above") return n > 2 ? `Calculated from sources ${n - 2} and ${n - 1}` : "Calculated from the two figures above";
+  return s;
+}
+
+/** "awaiting_approval" -> "Awaiting approval": a code value in words; the raw value stays beside it in small print. */
+export const humanize = (code: string) => {
+  const s = code.replaceAll("_", " ").trim();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+
+/** A long identifier cut in the middle so both ends stay recognisable: "0b975f62…a9844391366" style. Short ones stay whole. */
+export const middle = (id: string, keep = 8) => (id.length <= keep * 2 + 1 ? id : `${id.slice(0, keep)}…${id.slice(-keep)}`);
+
+/** A step message such as "intent=compare entities=['AAPL']; facts answered it" as named fields with list values, plus the prose left over. */
+export function messageFields(message: string): { fields: [string, string[]][]; rest: string } {
+  const fields: [string, string[]][] = [];
+  const rest = message.replace(/(\w+)=(\[[^\]]*\]|[^\s;,]+)/g, (_, key: string, raw: string) => {
+    const values = raw.startsWith("[") ? raw.slice(1, -1).split(",").map((v) => v.trim().replace(/^['"]|['"]$/g, "")).filter(Boolean) : [raw];
+    fields.push([key, values]);
+    return "";
+  });
+  return { fields, rest: rest.replace(/^[\s;,]+|[\s;,]+$/g, "").replace(/\s{2,}/g, " ") };
+}
+
 export const SESSION_EXPIRED = "Your session expired. Pick a persona to continue.";
 export const STREAM_CLOSED = "The connection closed before the turn finished. Ask again.";
 export const THREAD_OWNER = "This thread belongs to someone else, because a thread belongs to the person who opened it. Start a new thread to continue.";
