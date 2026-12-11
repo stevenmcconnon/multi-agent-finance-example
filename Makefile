@@ -5,7 +5,7 @@ API_URL := http://localhost:$(or $(API_PORT),8000)
 # pytest, ruff and mypy live in the `dev` extra
 UV      := uv run --extra dev
 
-.PHONY: up up-bedrock down logs migrate seed ingest ingest-rebuild ingest-latest warm test lint web tf-validate tf-plan tf-destroy \
+.PHONY: close-demo-live up up-bedrock down logs migrate seed ingest ingest-rebuild ingest-latest warm test lint web tf-validate tf-plan tf-destroy \
         close-demo recon ledger test-ledger-months test-go test-rust test-all policies eval-gate eval-baseline mcp-lock replay cohort-report events-demo studio
 
 up:
@@ -63,6 +63,9 @@ web:
 # ---------- month-end close (docs/CLOSE.md); none of these need the stack up ----------
 close-demo:       ## one month-end close, offline: alice prepares, carol approves every entry
 	uv run python -m finance_agents.close run
+
+close-demo-live:  ## the same close with real Claude models on the Anthropic API; needs ANTHROPIC_API_KEY and costs a few cents
+	HR_MODEL_BACKEND=anthropic uv run python -m finance_agents.close run
 
 recon:            ## build the Rust reconciliation engine; HR_RECON_ENGINE=rust then uses it
 	cd services/recon-rs && cargo build --release

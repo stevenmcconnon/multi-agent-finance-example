@@ -12,6 +12,7 @@ Fast pytest tests for the backend; continuous integration (CI) runs them togethe
 | `test_identity_local.py`, `test_identity_cognito.py`, `test_identity_jwks.py` | JWT to `Principal`, split by what each proves: local token semantics; Cognito claim validation and the `HR_MODE=aws` boot guard; the signing-key cache (time to live, one refetch, rate limit). Shared keys, token builders and mode fixtures in `identity_helpers.py`. |
 | `test_harness.py` | `run_tool` doors: Cedar, approval, idempotency, retry, breaker, budget, `specs_for`. |
 | `test_gateway_offline.py`, `test_gateway_bedrock.py` | The offline stub (understanding, planning, extractive writing), and the Bedrock adapter with a stubbed client (tool use, default model ids, refusals, failures, fallbacks). Shared tool specs in `gateway_helpers.py`. |
+| `test_gateway_anthropic.py` | The Anthropic API adapter with a stub client: text blocks only, model per route, refusal, failure, tool filtering, fallbacks. |
 | `test_retrieval.py` | SQL invariants, RRF order, calculator, relevance floor, facts; two cases need Postgres. |
 | `test_ingest_parse.py` | Chunker, HTML parse and section names from U.S. Securities and Exchange Commission (SEC) item headings. |
 | `test_ingest_filings.py` | EDGAR discovery per ticker and form, the facts filter, access groups by form. |

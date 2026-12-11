@@ -2,7 +2,8 @@
 
 A gateway method names its task kind and asks `model_for`; nothing else in the repo picks a model id. The tier ->
 setting map is read at call time, so an environment override (BEDROCK_GENERATION_MODEL, BEDROCK_VERIFIER_MODEL)
-moves every task on that tier.
+moves every task on that tier. `vendor` picks which pair of settings names the tiers (Bedrock, or the Anthropic API
+directly); the routes themselves are shared.
 
 In production: a mid tier (planning on a cheaper model than the writer) and a per-task evaluation of each row's
 quality against its cost.
@@ -27,8 +28,11 @@ class Route:
     reason: str
 
 
-# The setting that names each tier's model id.
-TIER_SETTING = {"small": "bedrock_verifier_model", "large": "bedrock_generation_model"}
+# The setting that names each tier's model id, per model vendor. The same two tiers on both: one route table.
+TIER_SETTING = {
+    "bedrock": {"small": "bedrock_verifier_model", "large": "bedrock_generation_model"},
+    "anthropic": {"small": "anthropic_verifier_model", "large": "anthropic_generation_model"},
+}
 
 ROUTES: dict[str, Route] = {
     "understand": Route("small", "classifying a question into intent, entities and concepts is short and structured"),
@@ -39,10 +43,10 @@ ROUTES: dict[str, Route] = {
 }
 
 
-def model_for(task: str) -> str:
+def model_for(task: str, vendor: str = "bedrock") -> str:
     route = ROUTES.get(task)
     if route is None:
         raise UnroutedTask(f"unknown model task {task!r}; add a row to gateway/routes.py ROUTES")
     if route.tier is None:
         raise UnroutedTask(f"task {task!r} has no model: {route.reason}")
-    return str(getattr(settings, TIER_SETTING[route.tier]))
+    return str(getattr(settings, TIER_SETTING[vendor][route.tier]))

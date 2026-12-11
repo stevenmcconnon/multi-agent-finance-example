@@ -47,4 +47,8 @@ def get_gateway(backend: str | None = None) -> ModelGateway:
         from .bedrock import BedrockGateway
 
         return BedrockGateway()
-    raise ValueError(f"unknown HR_MODEL_BACKEND {name!r} (fake | bedrock)")
+    if name == "anthropic":
+        from .anthropic_direct import AnthropicGateway
+
+        return AnthropicGateway()
+    raise ValueError(f"unknown HR_MODEL_BACKEND {name!r} (fake | bedrock | anthropic)")

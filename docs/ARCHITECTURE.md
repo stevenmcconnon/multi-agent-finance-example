@@ -203,7 +203,7 @@ edit.
 | `FactStore` | `PgFactStore` | `get_fact_store()` |
 | `Embedder` | `FastEmbedEmbedder`, `BedrockEmbedder` | `HR_EMBED_BACKEND` |
 | `Reranker` | `FastEmbedReranker`, `BedrockReranker`, `NoopReranker` | `HR_RERANK_BACKEND` |
-| `ModelGateway` | `FakeGateway`, `BedrockGateway` | `HR_MODEL_BACKEND` |
+| `ModelGateway` | `FakeGateway`, `BedrockGateway`, `AnthropicGateway` | `HR_MODEL_BACKEND` |
 | `Tool` | `SearchDocumentsTool`, `FactsSqlTool`, `CalculatorTool`, `CreateTicketTool` | `ToolRegistry` |
 
 ## Stores, by purpose

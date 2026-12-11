@@ -6,8 +6,9 @@ The L3 Models layer: the only place the answer-writing models are spoken to.
 
 | File | What it owns |
 |---|---|
-| `__init__.py` | `get_gateway()`, chosen by `HR_MODEL_BACKEND` (`fake` or `bedrock`); re-exports `FakeGateway` and, from `protocol.py`, `ABSTAIN_TEXT`, `format_evidence`, `extract_json`. |
+| `__init__.py` | `get_gateway()`, chosen by `HR_MODEL_BACKEND` (`fake`, `bedrock` or `anthropic`); re-exports `FakeGateway` and, from `protocol.py`, `ABSTAIN_TEXT`, `format_evidence`, `extract_json`. |
 | `bedrock.py` | `BedrockGateway`: Bedrock Converse `complete`, `understand`, and `plan` using native tool use; attaches the configured Bedrock Guardrail to every call. |
+| `anthropic_direct.py` | `AnthropicGateway`: the same four methods over the Anthropic Messages API directly, reusing Bedrock's prompts, output caps and fallbacks. Bedrock Guardrails do not apply on this path. It exists so the close can be run against a real model without Bedrock model access (docs/LIVE_RUN_2026-12-11.md). |
 | `routes.py` | `ROUTES`: the one table from a task kind to a model tier, with the reason on each row; `model_for(task)` resolves it against settings at call time and raises `UnroutedTask` for an unknown task or one no model may answer. |
 | `protocol.py` | The prompt protocol the agents, Bedrock and the stub share: `ABSTAIN_TEXT`, `format_evidence`, the numbered-line pattern and `extract_json`. No model call, no heuristic. |
 | `fake.py` | `FakeGateway`, the offline stub (it reports itself as `offline-stub`): the adapter and the token estimate, with a table of each model role, its input, the stand-in's output and the production model. |

@@ -46,8 +46,8 @@ def skip(reason: str) -> int:
 
 
 async def main() -> int:
-    if settings.hr_model_backend != "bedrock":
-        return skip("HR_MODEL_BACKEND is not bedrock; the judge needs a real model")
+    if settings.hr_model_backend not in ("bedrock", "anthropic"):
+        return skip("HR_MODEL_BACKEND is not bedrock or anthropic; the judge needs a real model")
     if not await db.ping():
         return skip("DATABASE_URL does not answer")
 
