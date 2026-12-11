@@ -1,9 +1,12 @@
 """Analyst (model): the flux review. It proposes prepaid reclasses and writes a cited reason for each flagged variance
 (graph node `flux`).
 
-It owns the only model calls in the close, and the two gates on them: the number gate (a figure the evidence lacks
-withholds the draft) and the citation check. It originates no accounting amount or journal line: every figure reaches
-it as evidence from checks.py, it may repeat those, and an unexplained variance goes to a person.
+It owns the only model calls in the close, and the two gates on them: the number gate (presentation.number_gate: every
+money figure, percentage, date and number in a draft, with its sign, and every rose/fell-type word, must be in this
+period's evidence, or the draft is withheld) and the citation check. It originates no accounting amount or journal
+line: every figure reaches it as evidence from checks.py, it may repeat those, and an unexplained variance goes to a
+person. Code does not check a number spelled out in words, a true figure put on the wrong account or period, or a
+direction word outside the gate's lists: the verifier model checks those, and it is a model, not a proof.
 """
 
 from __future__ import annotations
@@ -15,14 +18,14 @@ from uuid import NAMESPACE_URL, uuid5
 
 from ...contracts import Citation, Principal
 from ...filing_assistant.agents import Judge, Writer
-from ...filing_assistant.citations import _CITE, number_citations
+from ...filing_assistant.citations import number_citations
 from ...gateway import ABSTAIN_TEXT
 from ...guardrails import check_output
 from ...harness.registry import ToolRegistry
 from ...interfaces import ModelGateway
 from .. import anomaly, checks, memory
 from .. import books as bk
-from ..presentation import WITHHELD, Finding, Kind, _distinct, _entry, _guard, _numbers, usd
+from ..presentation import WITHHELD, Finding, Kind, _distinct, _entry, _guard, number_gate, usd
 from ..tool_contracts import FluxOutput
 from .plumbing import _args, _call, _failed, _principal
 
@@ -113,7 +116,7 @@ class Analyst:
                 # Memory may only improve the words of an explanation that stands without it: whether this variance is
                 # explained or goes to a person was decided above, from this period's evidence alone. The second draft
                 # meets the same number gate and verifier, and costs a second model call and check (not measured).
-                more = await self._explain(question, items + _earlier_items(state, v, earlier))
+                more = await self._explain(question, items, _earlier_items(state, v, earlier))
                 if more[2]:
                     text, citations, grounded, verifier = more
             size = _size_change(v)
@@ -200,19 +203,24 @@ class Analyst:
         items += [(c["content"], cite) for c, cite in zip(res.output["chunks"], res.citations, strict=True)]
         return items, [], withheld
 
-    async def _explain(self, question: str, items: list[tuple[str, Citation]]) -> tuple[str, list[Citation], bool, str]:
-        """(text, citations, grounded, verifier model). Not grounded means the text is withheld."""
-        draft, _ = await Writer(self.gateway).draft({"question": question}, items)
+    async def _explain(
+        self, question: str, items: list[tuple[str, Citation]], earlier: list[tuple[str, Citation]] | None = None
+    ) -> tuple[str, list[Citation], bool, str]:
+        """(text, citations, grounded, verifier model). Not grounded means the text is withheld. `earlier` (quotes of
+        earlier closes) is evidence for the writer and the verifier, never for the number gate: an old month's "rose"
+        must not make this month's "rose" pass."""
+        evidence = items + (earlier or [])
+        draft, _ = await Writer(self.gateway).draft({"question": question}, evidence)
         if draft.strip() == ABSTAIN_TEXT:
             return "", [], False, ""
-        # Rule 1 in code, not in the verifier's opinion: a digit string absent from the evidence sentences withholds it.
-        # shortcut: digits only, so a figure spelled out in words passes this gate, upgrade with a number parser.
-        if _numbers(_CITE.sub("", draft)) - _numbers(" ".join(t for t, _ in items)):
+        # Rule 1 in code, not in the verifier's opinion; what it proves and what it does not: presentation.number_gate.
+        # shortcut: figures spelled out in words pass this gate, upgrade with a number parser.
+        if number_gate(draft, " ".join(t for t, _ in items)):
             return "", [], False, ""
-        verdict, _ = await Judge(self.gateway).verify({"draft": draft}, items)
+        verdict, _ = await Judge(self.gateway).verify({"draft": draft}, evidence)
         if not verdict.grounded:
             return "", [], False, verdict.verifier_model
-        text, citations = number_citations(draft.strip(), items)
+        text, citations = number_citations(draft.strip(), evidence)
         out = check_output(text, len(citations))  # the chat path's output check; an uncited claim fails closed
         if out.uncited:
             return "", [], False, verdict.verifier_model

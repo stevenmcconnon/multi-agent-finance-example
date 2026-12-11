@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from decimal import Decimal
 from typing import Any, Literal
 
 from pydantic import BaseModel
 
 from ..authz import audit
 from ..contracts import Principal
+from ..filing_assistant.citations import _CITE
 from ..guardrails import check_input
 from ..observability import metrics
 from . import checks
@@ -56,12 +58,73 @@ def _distinct(seen: Counter[str], base: str) -> str:
     return base if seen[base] == 1 else f"{base}#{seen[base]}"
 
 
-_NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?")
+# A sign counts only where it cannot be a hyphen: not after a letter, digit, point or percent (2026-09, FIN-POL-004).
+_FIGURE = re.compile(
+    r"(?P<date>\b\d{4}-\d{2}(?:-\d{2})?\b)"
+    r"|(?:(?<![\w.%])(?P<sign>[-+\u2212]))?(?P<usd>\$)?(?P<num>\d+(?:,\d{3})*(?:\.\d+)?)(?P<pct>%)?"
+)
+_PARENS = re.compile(r"\(\$(\d[\d,]*(?:\.\d+)?)\)")  # accounting notation: ($1,000.00) is -$1,000.00
+_UP = frozenset(
+    "rose rise rises rising risen increase increased increases increasing up higher grew grow grows growth".split()
+)
+_DOWN = frozenset(
+    "fell fall falls falling fallen decrease decreased decreases decreasing down lower drop dropped drops decline "
+    "declined declines declining".split()
+)
+Figure = tuple[str, str, str]  # (type, sign, value): ("money", "-", "1000"), ("percent", "", "62"), ("date", "", ...)
 
 
-def _numbers(text: str) -> set[str]:
-    """Every figure in `text` as written ($8,100.00, 62.0%, each part of a date)."""
-    return set(_NUMBER.findall(text))
+def _numbers(text: str) -> set[Figure]:
+    """Every figure in `text`, typed: money, percent, date or number. Money and percentages keep their sign ("+", "-"
+    or ""); a date or other number has none. The value drops thousands separators and trailing zeros, so $8,100 and
+    $8,100.00 are one figure."""
+    out: set[Figure] = set()
+    for m in _FIGURE.finditer(_PARENS.sub(r"-$\1", text)):
+        if m["date"]:
+            out.add(("date", "", m["date"]))
+            continue
+        kind = "percent" if m["pct"] else "money" if m["usd"] else "number"
+        sign = (m["sign"] or "").replace("\u2212", "-") if kind != "number" else ""  # \u2212: a typographic minus
+        out.add((kind, sign, format(Decimal(m["num"].replace(",", "")).normalize(), "f")))
+    return out
+
+
+def _directions(text: str) -> set[str]:
+    words = set(re.findall(r"[a-z]+", text.lower()))
+    return {d for d, listed in (("up", _UP), ("down", _DOWN)) if words & listed}
+
+
+def number_gate(draft: str, evidence: str) -> list[str]:
+    """What in a model's draft code cannot find in its evidence; empty means the draft passes. The evidence is the
+    sentences code built for this period (analyst._evidence) and the policy text, joined; citation markers ([1]) are
+    removed from the draft first. The rule, per explanation:
+
+      draft holds                                    evidence holds                        result
+      a figure: money, percent, date or number       the same type and value               allowed
+      $1,000.00                                      only 1,000.00% or 1,000.00            withheld (type differs)
+      a signed figure: +$3,100.00, -$1,000.00,       the same type, sign and value         allowed
+        ($1,000.00), -10.0%
+      +$3,100.00                                     only -$3,100.00 or $3,100.00          withheld (sign differs)
+      an unsigned money figure or percentage         the same type and value, any sign     allowed (a magnitude;
+                                                                                             its direction is the
+                                                                                             next two rows)
+      a word from _UP (rose, increased, up, ...)     a word from _UP or a +figure          allowed
+      a word from _UP                                neither (only -figures, _DOWN words)  withheld
+      a word from _DOWN (fell, decreased, ...)       a word from _DOWN or a -figure        allowed, else withheld
+      a figure absent from the evidence              -                                     withheld
+
+    Not enforced, so not proven by code: a number spelled out in words ("nine thousand"); a true figure or direction
+    put on the wrong account, line or period inside the same evidence (each is found somewhere in it); a direction
+    word outside the two lists ("climbed"). The second-model verifier is the control for those, and it is a model,
+    not a proof. A listed word counts wherever it stands ("paid down" is down), which can withhold a true draft: a
+    person then explains the variance."""
+    held = _numbers(evidence)
+    sizes = {(kind, value) for kind, _, value in held}
+    said = _numbers(_CITE.sub("", draft))
+    out = [f"{s}{v} ({k})" for k, s, v in sorted(said - held) if s or (k, v) not in sizes]  # dates, numbers: unsigned
+    signs = {s for _, s, _ in held}
+    supported = _directions(evidence) | {d for d, s in (("up", "+"), ("down", "-")) if s in signs}
+    return out + [f"direction {d}" for d in sorted(_directions(draft) - supported)]
 
 
 WITHHELD = "[withheld: suspected prompt injection]"

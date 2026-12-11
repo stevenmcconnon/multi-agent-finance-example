@@ -7,8 +7,8 @@ Status: accepted · 2026-12
 A controller closes the same entity every month and decides the same kinds of entries again: the monthly bank fee, an
 invoice from a regular vendor, a software variance that has the same reason each year. Today every close starts from
 nothing, so the controller re-reads a rejection note they wrote last month and the Analyst re-explains a variance as if
-it had never been explained. The two rules in [CLOSE.md](../CLOSE.md) still bind: the model never originates a number (it may repeat figures that code computed as evidence; any other figure
-withholds the explanation), and a
+it had never been explained. The two rules in [CLOSE.md](../CLOSE.md) still bind: the model never originates a number (it may repeat figures that code computed as evidence; code withholds an explanation with a figure, sign or
+rise or fall the evidence lacks, and a verifier model checks what code does not, as CLOSE.md states), and a
 second person approves before anything posts. Memory must help with the first problem without touching either rule.
 
 ## Decision
@@ -33,10 +33,11 @@ required (`close/memory/`, `close/feedback.py` `record_decision`).
   absent when memory is empty, so a first close is byte-identical to one with no memory feature.
 - **A remembered sentence is evidence text, held to the same gate.** The Analyst drafts first from this period's evidence
   alone; that draft alone decides whether the variance is explained or goes to a person. Only when it stands is a second
-  draft made with the remembered quote added, and used only if it also passes the number gate (a figure absent from the
-  evidence withholds it) and the verifier. Figures in a remembered explanation are masked when stored ("[earlier figure]")
-  and the evidence line names the month in words, so the quote adds no digit the gate could accept, and the eval invariant
-  (every dollar figure in the model's text appears in this period's computed findings) holds.
+  draft made with the remembered quote added, and used only if it also passes the number gate (checked against this
+  period's evidence alone: the quote is not gate evidence, so an old "rose" cannot pass a new one) and the verifier.
+  Figures in a remembered explanation are masked when stored ("[earlier figure]") and the evidence line names the month
+  in words, so the quote adds no figure, and the eval invariant (every dollar figure in the model's text appears in this
+  period's computed findings) holds.
 - **Untrusted text, twice.** A note is redacted and withheld whole if it reads as an instruction to a model (the close's
   input guardrail) before it is stored, and again when it is recalled, because a row may come from another writer.
 - **Bounded, erasable, fail-soft.** The newest six rows under one pattern are kept: old decisions fade, a vendor is

@@ -62,7 +62,7 @@ The scoring puts the first build where the rules are clear, the inputs are data 
 
 Each finding gets one of four treatments: propose a journal entry; timing item with no entry (an outstanding check, a deposit in transit); needs a person (a payment recorded at $1,530.00 that the bank cleared at $1,350.00, or a receipt the books cannot identify); needs an explanation (a flagged variance). A reconciliation that does not prove is a blocker, and nothing posts until a person resolves it.
 
-Two rules follow from the steps that stay human. The model never originates a number: it never originates or calculates an accounting amount or a journal line, and it may repeat only figures that code computed as evidence. It writes only the explanation of a variance, from retrieved evidence, with citations, and a second model role (the verifier) checks every sentence against that evidence. The person who prepared an entry cannot decide its package: the decision door refuses the preparer and any caller who is not an admin of the organization, and the ledger service refuses the preparer's post as a second defence.
+Two rules follow from the steps that stay human. The model never originates a number: it never originates or calculates an accounting amount or a journal line, and it may repeat only figures that code computed as evidence. It writes only the explanation of a variance, from retrieved evidence, with citations. Code withholds an explanation with a figure, a sign or a rise or fall that the evidence lacks; a number spelled out in words, a true figure put on the wrong account or period, or another direction word is left to a second model role (the verifier), which checks every sentence against that evidence and is a model, not a proof. The person who prepared an entry cannot decide its package: the decision door refuses the preparer and any caller who is not an admin of the organization, and the ledger service refuses the preparer's post as a second defence.
 
 The demo month plants six exceptions so that each treatment is exercised: a $35.00 bank fee not in the books (entry); an outstanding check of $1,200.00 (timing); a deposit in transit of $4,500.00 (timing); the $1,530.00 against $1,350.00 transposition (person); a $2,400.00 invoice in AP but not in the ledger (entry); and a $3,600.00 twelve-month software license expensed in one month (entry: reclassify 11 of 12 months, $3,300.00, to prepaid expenses).
 
@@ -127,7 +127,7 @@ Year-end adds work on top of a month-end close. One item is built; the rest need
 
 Status: the closing step runs as a `year_end` node in `close/graph.py` between `review` and `approve`. A December close's
 first run proposes only the adjusting entries and ends open at the first approval, as designed, with no closing entry; the
-second run proposes the closing entry (`tests/test_close_year_end.py`).
+second run proposes the closing entry (`tests/test_close_year_end_workflow.py`).
 
 **Not built, and why:**
 

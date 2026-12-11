@@ -97,8 +97,11 @@ who asks approves their own filing-assistant ticket, but never decides their own
 
 A second slice applies the same harness to an accounting close. A LangGraph team reconciles one entity's bank
 and payables, drafts the adjusting journal entries, explains what moved, and stops for a second person before
-anything posts. Two rules hold: the model never originates a number (it may repeat figures that code computed as
-evidence, and an explanation with any other figure is withheld), and the preparer cannot approve.
+anything posts. Two rules hold: the model never originates a number, and the preparer cannot approve. The model may
+repeat figures that code computed as evidence; code withholds an explanation with a figure, a sign or a rise or fall
+that evidence lacks. Code does not catch a number spelled out in words, a true figure put on the wrong account or
+period, or a direction word outside its list: a second model checks those, and it is a model, not a proof
+([docs/CLOSE.md](docs/CLOSE.md), "The two rules").
 
 ```
 make close-demo      # runs offline: alice prepares, carol approves, the period closes

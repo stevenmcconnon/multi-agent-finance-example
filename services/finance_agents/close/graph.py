@@ -16,9 +16,11 @@ The team:
 
 Two rules hold everywhere:
   1. The model never originates or calculates an accounting amount or a journal line. It may repeat figures that code
-     computed and handed to it as evidence; an explanation containing any figure absent from that evidence is withheld
-     (code), as it is when the verifier does not find it grounded. The ranking model produces attention scores only,
-     never an accounting amount, an entry or a status.
+     computed and handed to it as evidence. Code withholds an explanation with a figure, a sign or a rise or fall
+     word that evidence lacks (presentation.number_gate), as does a verifier that does not find it grounded; a number
+     spelled out in words, a true figure on the wrong account or period, or another direction word only the verifier
+     checks, and it is a model, not a proof. The ranking model produces attention scores only, never an accounting
+     amount, an entry or a status.
   2. The preparer cannot approve. `service.decide` refuses the preparer, and anyone Cedar does not allow
      `tool:close_decide` (admins only), before the approval is resumed, so a refused decision leaves the package
      waiting; the ledger refuses an approver who prepared the entry as well (separation of duties), and `post` runs

@@ -31,7 +31,7 @@ For a short walkthrough, open these in order and skip the rest. Each line says w
    `close/presentation.py` (`Finding`, `usd`, `_guard`). Say: the Analyst is the only agent that reaches a model;
    a test pins that the others never import the gateway, and a figure the evidence lacks is withheld in code.
    Then the two packages: `close/anomaly/` (`features.py`, `model.py`, `ranker.py`; ranks attention, never produces a
-   number) and `close/memory/` (`store.py`, `service.py`; informs, never decides).
+   number) and `close/memory/` (`store.py`, `patterns.py`, `service.py`; informs, never decides).
 5. `close/graph.py`: state, nodes and topology only. Say: three specialists run in parallel, then prepare, review,
    year-end, and one approval interrupt.
 6. `close/service.py` `start_close`, `decide`, `status`: the public entry points. Say: deciding is its own Cedar
@@ -44,22 +44,28 @@ For a short walkthrough, open these in order and skip the rest. Each line says w
    account the year touched has a closing entry as its latest posting, even if every caller above it is wrong. That
    is a rule about shape and order, not a proof that balances are zero (section 5).
 9. `apps/web/src/pages/ClosePage.tsx` and `apps/web/src/components/close/`, or `make close-demo`: what the
-   controller sees. Say: every figure opens its source, and no explanation shows a figure absent from its
-   code-computed evidence.
+   controller sees. Say: every figure opens its source, and no explanation shows a figure, sign or rise or fall that
+   its code-computed evidence lacks (the limits are under "The two rules").
 
 Then `evals/close/datasets/close_scenarios.jsonl` and `make eval-gate`: answer keys, and what holds them.
 
 ## The two rules
 
 1. **The model never originates a number.** The model never originates or calculates an accounting amount or a journal
-   line. It may repeat figures that code computed and handed to it as evidence; an explanation containing any figure
-   absent from that evidence is withheld. The test used everywhere: would two careful accountants get the same answer?
-   Then it is code (`close/checks.py`), not a model. The model writes one thing, the reason an account moved. The
-   check is code as well as a verifier model: every digit string in the draft (a citation marker excepted) must also
-   appear in the text of the evidence sentences, or the draft is withheld (`close/agents/analyst.py`
-   `Analyst._explain`, `_numbers` in `close/presentation.py`), whatever the verifier says. It compares digits as
-   written, not signs or figures spelled out in words. The ranking model produces attention scores only, never an
-   accounting amount, an entry or a status. A variance left unexplained goes to a person.
+   line. The test used everywhere: would two careful accountants get the same answer? Then it is code
+   (`close/checks.py`), not a model. The model writes one thing, the reason an account moved, and may repeat figures
+   that code computed and handed to it as evidence. Code checks every draft before the verifier model reads it
+   (`number_gate` in `close/presentation.py`, called by `close/agents/analyst.py` `Analyst._explain`) and withholds
+   it, whatever the verifier says, if it holds any of these that this period's evidence lacks:
+   - a figure of the same type and value: money, percentage, date or other number (`$1,000.00` is not `1,000.00%`);
+   - a sign: `+$3,100.00` needs `+$3,100.00`, not `-$3,100.00` (an unsigned figure is read as a size);
+   - a direction: a word from a fixed list (rose, increased, up, higher, grew; fell, decreased, down, lower, dropped,
+     declined) needs a word from the same list or a change of that sign in the evidence.
+
+   Code does not check a number spelled out in words, a true figure or direction put on the wrong account or period
+   within the same evidence, or a direction word outside the list ("climbed"). The verifier model is the control for
+   those, and it is a model, not a proof. The ranking model produces attention scores only, never an accounting
+   amount, an entry or a status. A variance left unexplained goes to a person.
 2. **The preparer cannot approve.** Separation of duties is enforced twice: at the decision door (`close/service.py`
    `decide` refuses the package's preparer before anything resumes) and in the ledger, the last place a posting passes
    through, so no caller can skip it. Deciding is also its own permission (section 4).
@@ -607,14 +613,19 @@ The two runs in order (the repository's docs use no diagram language, so this is
 
 A month with no adjusting entry skips steps 1 to 3.
 
+Not handled (a limit, stated in `close/year_end.py`): an entry posted in run one that run two's checks do not
+rediscover. If the source changed so run 2 proposes a different id or none, that posted entry is not in
+`posted_earlier`, the closing entry is computed without it, and `YearEnd` does not notice; the ledger's closing rule
+checks shape and order, not amounts, so it would not catch the difference either.
+
 In production: the accounting system's trial balance already includes posted entries.
 In this demo: unadjusted books plus the entries the ledger returns, because each month's books are static, committed
 or seeded.
 
 ## 19. Memory from earlier closes: `close/memory/`
 
-The package holds `store.py` (the row, the port, the in-memory and Postgres adapters) and `service.py` (cleaning,
-pattern matching, remember, recall, erase, permissions). The close remembers what a controller decided, per
+The package holds `store.py` (the row, the port, the in-memory and Postgres adapters), `patterns.py` (cleaning,
+figure masking, the pattern) and `service.py` (remember, recall, erase, permissions). The close remembers what a controller decided, per
 organization and entity, and shows it next time: a rejection with its note, each entry approved and posted, and an
 accepted variance explanation. They appear as "From earlier closes" beside the entry ("approved 3 times before",
 "rejected last month, note: ..."). Memory informs and never decides: it cannot change which entries are proposed,
