@@ -73,3 +73,26 @@ def test_change_expressions_and_line():
     assert change_expressions(old, new) == ["250.0 - 200.0", "(250.0 - 200.0) / 200.0 * 100"]
     line = change_line(old, new, 50.0, 25.0)
     assert "AAPL" in line and "(+25.0%)" in line and line.endswith("computed by the calculator tool.")
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "expressions", "percent", "tail"),
+    [
+        (0.0, 100.0, ["100.0 - 0.0"], None, "(percentage change is undefined from zero)"),  # zero -> positive
+        (0.0, -40.0, ["-40.0 - 0.0"], None, "(percentage change is undefined from zero)"),  # zero -> negative
+        (0.0, 0.0, ["0.0 - 0.0"], None, "(percentage change is undefined from zero)"),  # zero -> zero
+        (
+            -50.0,
+            50.0,
+            ["50.0 - -50.0", "(50.0 - -50.0) / 50.0 * 100"],
+            200.0,
+            "(+200.0%)",
+        ),  # a negative start divides by |a|
+    ],
+)
+def test_a_zero_earlier_value_asks_only_for_the_difference(before, after, expressions, percent, tail):
+    old, new = fact(2024, before), fact(2025, after)
+    assert change_expressions(old, new) == expressions
+    line = change_line(old, new, after - before, percent)
+    assert tail in line and line.endswith("computed by the calculator tool.")
+    assert "%" not in line or percent is not None

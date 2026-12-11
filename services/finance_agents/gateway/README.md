@@ -6,10 +6,13 @@ The L3 Models layer: the only place the answer-writing models are spoken to.
 
 | File | What it owns |
 |---|---|
-| `__init__.py` | `get_gateway()`, chosen by `HR_MODEL_BACKEND` (`fake` or `bedrock`); re-exports `FakeGateway`, `format_evidence`. |
+| `__init__.py` | `get_gateway()`, chosen by `HR_MODEL_BACKEND` (`fake` or `bedrock`); re-exports `FakeGateway` and, from `protocol.py`, `ABSTAIN_TEXT`, `format_evidence`, `extract_json`. |
 | `bedrock.py` | `BedrockGateway`: Bedrock Converse `complete`, `understand`, and `plan` using native tool use; attaches the configured Bedrock Guardrail to every call. |
 | `routes.py` | `ROUTES`: the one table from a task kind to a model tier, with the reason on each row; `model_for(task)` resolves it against settings at call time and raises `UnroutedTask` for an unknown task or one no model may answer. |
-| `fake.py` | `FakeGateway`, the offline stub (it reports itself as `offline-stub`): deterministic; understands and plans with rules and builds answers only from the evidence in the prompt. |
+| `protocol.py` | The prompt protocol the agents, Bedrock and the stub share: `ABSTAIN_TEXT`, `format_evidence`, the numbered-line pattern and `extract_json`. No model call, no heuristic. |
+| `fake.py` | `FakeGateway`, the offline stub (it reports itself as `offline-stub`): the adapter and the token estimate, with a table of each model role, its input, the stand-in's output and the production model. |
+| `offline_understanding.py` | The stand-in for the understand and plan roles: `understand_heuristic`, `plan_heuristic` and their word lists. Bedrock also falls back to these when a model call fails. |
+| `offline_writer.py` | The stand-in for the generate and verify roles: `write_extractive` (best verbatim sentence per evidence item) and `verify_extractive` (string containment). |
 
 ## Model routing
 

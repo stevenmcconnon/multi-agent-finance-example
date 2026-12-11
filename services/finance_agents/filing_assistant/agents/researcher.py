@@ -4,6 +4,22 @@ It owns the order and fit of the calls, the facts-first rule for a figure, the c
 periods and the approval order. Which facts answer (fact_selection.py) and the action door and wording (actions.py)
 live beside it. It deliberately never imports the model gateway (tests/test_architecture.py pins this)
 and never decides a permission: every call goes through `harness.runner.run_tool`.
+
+One turn of `research`, in the order the code runs it:
+
+  step                              what happens                                       function
+  1 add the search, fit to budget   a missing search is appended; trailing calls past   `research`, `_fit`
+                                    the remaining tool-call budget are dropped
+  2 facts first (numeric intents)   facts_sql sorted before search_documents            `research`
+  3 approval ordering               every write/money call on the caller's menu asks    `research`, Approver.ask
+                                    the Approver BEFORE any call runs (a resume never
+                                    repeats a read); a denial becomes an outcome
+  4 retrieval and tool calls        each call goes through the door; the search is      `research`, `_tool`
+                                    skipped when facts came back
+  5 evidence assembly               repeats and years chosen; two periods of one        `select_facts`, `_change`
+                                    concept add a calculator-derived change row (the
+                                    difference, plus the percentage unless the earlier
+                                    value is zero), charged to the same budget
 """
 
 from __future__ import annotations
@@ -53,29 +69,34 @@ class Researcher:
         self, state: TurnState, facts: list[dict[str, Any]], budget: dict[str, Any]
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
         """A comparison question with exactly two periods of one concept: the difference and the percent change,
-        computed by the `calculator` tool through the door (on the timeline, charged to the budget). Returns
-        (evidence rows, tool events, budget); no row when the caller's role may not use the calculator, the budget
-        has no room for the two calls, or a call fails."""
+        computed by the `calculator` tool through the door (on the timeline, charged to the budget); from a zero
+        earlier value only the difference. Returns (evidence rows, tool events, budget); no row when the caller's
+        role may not use the calculator, the budget has no room for the calls, or a call fails."""
         left = TurnBudget(**budget)
         pair = comparison_pair(facts)
+        expressions = change_expressions(*pair) if pair else []
         if (
             state["understood"]["intent"] != "compare"
             or pair is None
             or "calculator" not in {t.name for t in self.registry.specs_for(principal_of(state))}
-            or left.tool_calls - left.tool_calls_used < 2
+            or left.tool_calls - left.tool_calls_used < len(expressions)
         ):
             return [], [], budget
         old, new = pair
         events: list[dict[str, Any]] = []
         results: list[float] = []
-        for expression in change_expressions(old, new):
+        for expression in expressions:
             call = ToolCall(tool="calculator", arguments={"expression": expression})
             res, e, budget = await self._tool({**state, "budget": budget}, call, approved=False)
             events.append(e)
             if not res.ok:
                 return [], events, budget
             results.append(float(res.output["value"]))
-        return [{**new, "line": change_line(old, new, *results)}], events, budget  # cited to the later fact's document
+        return (
+            [{**new, "line": change_line(old, new, results[0], results[1] if len(results) > 1 else None)}],
+            events,
+            budget,
+        )  # cited to the later fact's document
 
     @staticmethod
     def _fit(calls: list[ToolCall], remaining: int) -> list[ToolCall]:

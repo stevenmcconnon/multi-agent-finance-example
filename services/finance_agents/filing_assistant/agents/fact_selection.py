@@ -1,8 +1,9 @@
 """Which structured facts answer a numeric question, and how two of them compare.
 
 Owns `select_facts` (repeats, named years, latest period), `comparison_pair` (is this a two-period comparison of one
-concept), `change_expressions` (the two calculator inputs) and `change_line` (the sentence). It deliberately runs no
-tool and calls no model: the calculator step itself (budget, door, events) belongs to researcher.py.
+concept), `change_expressions` (the calculator inputs: two, or one from zero) and `change_line` (the sentence). It
+deliberately runs no tool and calls no model: the calculator step itself (budget, door, events) belongs to
+researcher.py.
 
 `select_facts` examples (the fiscal year is the year `period_end` falls in):
 
@@ -54,14 +55,18 @@ def comparison_pair(facts: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[s
 
 
 def change_expressions(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
-    """The difference and the percent change, as the calculator tool takes them."""
+    """The difference and the percent change, as the calculator tool takes them; from zero, the difference alone
+    (a percentage of zero divides by zero and would throw away the valid difference)."""
     a, b = float(old["value"]), float(new["value"])
-    return [f"{b!r} - {a!r}", f"({b!r} - {a!r}) / {abs(a)!r} * 100"]
+    difference = f"{b!r} - {a!r}"
+    return [difference] if a == 0 else [difference, f"({b!r} - {a!r}) / {abs(a)!r} * 100"]
 
 
-def change_line(old: dict[str, Any], new: dict[str, Any], difference: float, percent: float) -> str:
+def change_line(old: dict[str, Any], new: dict[str, Any], difference: float, percent: float | None) -> str:
+    """`percent` is None when the earlier value was zero."""
     label = CONCEPT_LABELS.get(new["concept"], new["concept"])
+    shown = "percentage change is undefined from zero" if percent is None else f"{percent:+.1f}%"
     return (
         f"Change in {new['entity']} {label} from {_period(old)} to {new['period_end']}: "
-        f"{_money(difference, new['unit'], '+')} ({percent:+.1f}%), computed by the calculator tool."
+        f"{_money(difference, new['unit'], '+')} ({shown}), computed by the calculator tool."
     )

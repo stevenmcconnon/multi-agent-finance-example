@@ -7,8 +7,9 @@ from __future__ import annotations
 import pytest
 from filing_helpers import ALICE, BOB, CHUNKS, DOC, wired
 from finance_agents.contracts import ModelRole
-from finance_agents.filing_assistant import graph, wiring
+from finance_agents.filing_assistant import wiring
 from finance_agents.filing_assistant.agents import Judge, Writer
+from finance_agents.filing_assistant.answer import ABSTAIN_MESSAGES
 from finance_agents.filing_assistant.service import run_turn, stream_turn
 from finance_agents.gateway import ABSTAIN_TEXT
 from finance_agents.interfaces import ModelCallFailed, ModelRefused
@@ -125,7 +126,7 @@ async def test_writer_sentinel_means_no_relevant_evidence(wired):
     ans = await run_turn(ALICE, "Which director plans to retire?", "t-irrelevant")
     assert wired["retriever"].calls == 1 and wired["gateway"].completions == 1
     assert ans.abstained and ans.reason == "no_relevant_evidence"
-    assert ans.text == graph.ABSTAIN_MESSAGES["no_relevant_evidence"] != ABSTAIN_TEXT
+    assert ans.text == ABSTAIN_MESSAGES["no_relevant_evidence"] != ABSTAIN_TEXT
 
 
 @pytest.mark.parametrize("role", [ModelRole.generate, ModelRole.verify])

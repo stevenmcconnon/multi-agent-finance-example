@@ -9,7 +9,7 @@ from finance_agents.config import Settings
 from finance_agents.contracts import ModelRole, QueryIntent, RiskLevel, ToolSpec
 from finance_agents.gateway import ABSTAIN_TEXT, FakeGateway, format_evidence, take_notes
 from finance_agents.gateway.bedrock import BedrockGateway
-from finance_agents.gateway.fake import understand_heuristic
+from finance_agents.gateway.offline_understanding import understand_heuristic
 from finance_agents.interfaces import ModelCallFailed, ModelRefused
 
 SEARCH = ToolSpec(name="search_documents", description="search", input_schema={"type": "object"})
@@ -342,7 +342,7 @@ async def test_bedrock_plan_reads_tool_use_after_reasoning_whatever_the_stop_rea
 def test_years_and_filler_words_are_not_matching_terms():
     """Found live: re-asking the net-income comparison as a reader without the annual report quoted a sentence
     about notes because it shared "2024" and "2026"; "How many employees..." abstained because "many" had to match."""
-    from finance_agents.gateway.fake import write_extractive
+    from finance_agents.gateway.offline_writer import write_extractive
 
     def prompt(question: str, evidence: str) -> str:
         return f"QUESTION: {question}\n\nEVIDENCE:\n[1] {evidence}"

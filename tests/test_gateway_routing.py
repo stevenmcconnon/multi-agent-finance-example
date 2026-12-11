@@ -8,7 +8,7 @@ import pytest
 from finance_agents.config import settings
 from finance_agents.contracts import ModelRole
 from finance_agents.gateway.bedrock import BedrockGateway
-from finance_agents.gateway.fake import understand_heuristic
+from finance_agents.gateway.offline_understanding import understand_heuristic
 from finance_agents.gateway.routes import ROUTES, UnroutedTask, model_for
 from finance_agents.interfaces import ModelGateway
 

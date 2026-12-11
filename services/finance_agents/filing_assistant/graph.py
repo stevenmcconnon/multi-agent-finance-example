@@ -10,54 +10,43 @@ The team is tabled in agents/__init__.py (docs/CONTRACTS.md "The agent team"). N
             suspends the turn with interrupt(), resumed by approve(); a denied call is a `tool` event ok=False.
   generate  No evidence -> the model is never called.
   verify    Ungrounded -> one regeneration, then abstain.
-  answer | abstain  Every Answer carries `reason` and a sentence a person can read for it (ABSTAIN_MESSAGES).
+  answer | abstain  Every Answer carries `reason` and a sentence a person can read for it (answer.py ABSTAIN_MESSAGES).
 
 Everything the model sees came back from `run_tool`. Models are reached through gateway/, Postgres only
 through the checkpointer; nothing here imports a vendor SDK.
 
 It owns the state, the topology and the nodes. It deliberately does not own the injected dependencies and the
 checkpointer lifecycle (filing_assistant/wiring.py), the public run/stream/approve/replay and thread ownership
-(filing_assistant/service.py), the citation renumbering (filing_assistant/citations.py) or the evidence
-(filing_assistant/evidence.py).
+(filing_assistant/service.py), how a turn ends (filing_assistant/answer.py), the citation renumbering
+(filing_assistant/citations.py) or the evidence (filing_assistant/evidence.py).
 
 In production: Bedrock proposes the tool calls.
-In this demo: with HR_MODEL_BACKEND=fake the plan is a deterministic heuristic (gateway/fake.py `plan_heuristic`),
-because the offline stub is not a model.
+In this demo: with HR_MODEL_BACKEND=fake the plan is a deterministic heuristic
+(gateway/offline_understanding.py `plan_heuristic`), because the offline stub is not a model.
 """
 
 from __future__ import annotations
 
-import time
 from dataclasses import asdict
 from typing import Any, TypedDict
 
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 
-from ..authz import audit
-from ..contracts import Answer, AnswerReason, ModelRole, Verification
-from ..gateway import ABSTAIN_TEXT, take_notes
+from ..contracts import Answer, AnswerReason, Verification
+from ..gateway import ABSTAIN_TEXT
 from ..harness.budget import TurnBudget
 from ..interfaces import ModelRefused
 from . import wiring
 from .agents import Approver, Guard, Judge, Planner, Researcher, Writer
 from .agents.plumbing import ev as _ev
 from .agents.plumbing import principal_of, status
+from .answer import ABSTAIN_MESSAGES, abstain_reason, finish, notes
 from .citations import number_citations
 from .evidence import evidence as _evidence
 from .wiring import _gw, _reg
 
 MAX_GENERATE_ATTEMPTS = 2
-# What the reader is told when the turn does not answer, per Answer.reason (docs/CONTRACTS.md).
-ABSTAIN_MESSAGES = {
-    "no_relevant_evidence": "None of the documents you are allowed to read answer that question.",
-    "out_of_scope": (
-        "That is not a question about the filings. Ask about a company's reports, or try one of the examples."
-    ),
-    "not_grounded": "A draft answer was written but failed verification against the evidence, so it was withheld.",
-    "policy_denied": "Your account is not permitted to ask questions here.",
-    "model_declined": "The model declined to answer this request.",
-}
 
 
 class TurnState(TypedDict, total=False):
@@ -108,42 +97,11 @@ def _graph() -> Any:
     return wiring._compiled
 
 
-# ---------- helpers ----------
-def _notes() -> str:
-    """Anything the gateway did instead of the model call this node asked for (a deterministic fallback after
-    a model error), appended to the node's status message so the screen never claims a step that did not happen."""
-    return "".join(f"; {n}" for n in take_notes())
-
-
-def _model_name() -> str:
-    gw = _gw()
-    return getattr(gw, "model_name", None) or str(getattr(gw, "models", {}).get(ModelRole.generate, type(gw).__name__))
-
-
-async def _finish(state: TurnState, ans: Answer, node: str, **extra: Any) -> dict[str, Any]:
-    payload = ans.model_dump(mode="json")
-    await audit.record(
-        "answer",
-        principal_of(state),
-        {
-            "abstained": ans.abstained,
-            "citations": payload["citations"],
-            "model": _model_name(),
-            "grounded": ans.verification.grounded if ans.verification else None,
-            "latency_ms": int((time.time() - state["started"]) * 1000),
-            "reason": ans.reason,
-            **extra,
-        },
-        state["thread_id"],
-    )
-    return {"node": node, "answer": payload, "events": [_ev("answer", **payload)]}
-
-
 # ---------- nodes: each one hands the work to its agent ----------
 async def understand(state: TurnState) -> dict[str, Any]:
     planner = Planner(_gw(), _reg())
     q = await planner.understand(state["question"])
-    message = f"intent={q.intent.value} entities={q.entities}" + _notes()
+    message = f"intent={q.intent.value} entities={q.entities}" + notes()
     return {
         "node": "understand",
         "understood": q.model_dump(mode="json"),
@@ -168,7 +126,7 @@ def route(state: TurnState) -> str:
 async def plan(state: TurnState) -> dict[str, Any]:
     planner = Planner(_gw(), _reg())
     calls, offered = await planner.plan(state)
-    events = [status(planner, "plan", f"offered={offered} planned={[c.tool for c in calls]}" + _notes())]
+    events = [status(planner, "plan", f"offered={offered} planned={[c.tool for c in calls]}" + notes())]
     if state["understood"]["intent"] == "action" and (
         refused := Researcher(_reg(), Approver()).door_calls(state["question"], offered)
     ):
@@ -211,7 +169,7 @@ async def act(state: TurnState) -> dict[str, Any]:
             thread_id=state["thread_id"],
         )
         ran = [e["data"]["tool"] for e in out["events"] if e["type"] == "tool"]
-        fin = await _finish(state, ans, "act", tools=ran, ok=ok)
+        fin = await finish(state, ans, "act", tools=ran, ok=ok)
         out = {**out, **fin, "events": [*out["events"], *fin["events"]]}
     return out
 
@@ -291,21 +249,11 @@ async def answer(state: TurnState) -> dict[str, Any]:
         verification=v,
         thread_id=state["thread_id"],
     )
-    return await _finish(state, ans, "answer")
+    return await finish(state, ans, "answer")
 
 
 async def abstain(state: TurnState) -> dict[str, Any]:
-    reason: AnswerReason
-    if not state["policy"]["allow"]:
-        reason = "policy_denied"
-    elif state["understood"]["intent"] in ("out_of_scope", "action"):  # action: nothing this assistant can do
-        reason = "out_of_scope"
-    elif state.get("declined"):
-        reason = "model_declined"
-    elif not _evidence(state) or state["draft"] in ("", ABSTAIN_TEXT):  # nothing readable, or the Writer's sentinel
-        reason = "no_relevant_evidence"
-    else:
-        reason = "not_grounded"
+    reason = abstain_reason(state)
     v = Verification(**state["verification"]) if state.get("verification") else None
     ans = Answer(
         text=ABSTAIN_MESSAGES[reason],
@@ -316,7 +264,7 @@ async def abstain(state: TurnState) -> dict[str, Any]:
         verification=v,
         thread_id=state["thread_id"],
     )
-    return await _finish(state, ans, "abstain")
+    return await finish(state, ans, "abstain")
 
 
 # ---------- entry points (docs/CONTRACTS.md) ----------

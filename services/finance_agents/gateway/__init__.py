@@ -23,7 +23,8 @@ def take_notes() -> list[str]:
     return notes
 
 
-from .fake import ABSTAIN_TEXT, FakeGateway, extract_json, format_evidence  # noqa: E402  (after note: bedrock imports it)
+from .fake import FakeGateway  # noqa: E402  (after note: bedrock imports it)
+from .protocol import ABSTAIN_TEXT, extract_json, format_evidence  # noqa: E402
 
 __all__ = [
     "ABSTAIN_TEXT",

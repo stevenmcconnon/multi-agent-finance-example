@@ -21,7 +21,8 @@ from ..guardrails.bedrock import converse_guardrail_config
 from ..interfaces import ModelCallFailed, ModelRefused
 from ..observability import usage
 from . import note
-from .fake import extract_json, plan_heuristic, understand_heuristic
+from .offline_understanding import plan_heuristic, understand_heuristic
+from .protocol import extract_json
 from .routes import model_for
 
 log = logging.getLogger(__name__)

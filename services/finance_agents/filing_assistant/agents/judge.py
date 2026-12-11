@@ -9,8 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar
 
 from ...contracts import Citation, ModelRole, Verification
-from ...gateway import format_evidence
-from ...gateway.bedrock import extract_json
+from ...gateway import extract_json, format_evidence
 from ...interfaces import ModelGateway
 from .plumbing import Kind
 

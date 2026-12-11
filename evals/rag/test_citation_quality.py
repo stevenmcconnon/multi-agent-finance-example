@@ -14,7 +14,8 @@ import pytest
 
 pytest.importorskip("finance_agents.filing_assistant.service")
 from corpus import DOCS_BY_ID, USERS, load_cases, may_read
-from finance_agents.filing_assistant import graph, service
+from finance_agents.filing_assistant import service
+from finance_agents.filing_assistant.answer import ABSTAIN_MESSAGES
 
 CASES = load_cases("qa.jsonl")
 
@@ -26,7 +27,7 @@ async def test_answers_cite_readable_documents_of_the_right_form(case, audit_sin
 
     if case["expect"] == "abstain":
         assert answer.abstained is True and answer.citations == []
-        assert answer.reason == case["reason"] and answer.text == graph.ABSTAIN_MESSAGES[case["reason"]]
+        assert answer.reason == case["reason"] and answer.text == ABSTAIN_MESSAGES[case["reason"]]
         return
 
     assert answer.abstained is False and answer.reason == "answered", f"abstained: {answer.text}"

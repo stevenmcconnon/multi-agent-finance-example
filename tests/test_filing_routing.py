@@ -12,6 +12,7 @@ from finance_agents.contracts import ToolCall
 from finance_agents.filing_assistant import evidence as evidence_mod
 from finance_agents.filing_assistant import graph, wiring
 from finance_agents.filing_assistant.agents import Researcher
+from finance_agents.filing_assistant.answer import ABSTAIN_MESSAGES
 from finance_agents.filing_assistant.service import run_turn, stream_turn
 from finance_agents.harness.registry import ToolRegistry
 from finance_agents.harness.tools import FactsSqlTool, SearchDocumentsTool
@@ -21,7 +22,7 @@ from langgraph.checkpoint.memory import MemorySaver
 async def test_out_of_scope_abstains_before_retrieval(wired):
     ans = await run_turn(ALICE, "hello there", "t-oos")
     assert ans.abstained is True and wired["retriever"].calls == 0
-    assert ans.reason == "out_of_scope" and ans.text == graph.ABSTAIN_MESSAGES["out_of_scope"]
+    assert ans.reason == "out_of_scope" and ans.text == ABSTAIN_MESSAGES["out_of_scope"]
 
 
 async def test_numeric_question_routes_through_facts(wired):
@@ -71,6 +72,24 @@ async def test_two_named_years_are_filtered_and_the_change_comes_from_the_calcul
     ]
     calc_audits = [p for k, p, _ in wired["events"] if k == "tool.call" and p["tool"] == "calculator"]
     assert len(calc_audits) == 2  # through the door: audited and charged
+
+
+@pytest.mark.parametrize(
+    "before, after, change",
+    [
+        (0, 100, "+$100.00 (percentage change is undefined from zero)"),
+        (0, -40, "-$40.00 (percentage change is undefined from zero)"),
+    ],
+)
+async def test_a_comparison_from_zero_keeps_the_difference_and_says_the_percentage_is_undefined(
+    wired, before, after, change
+):
+    wired["facts"].rows = [(date(2025, 9, 27), before), (date(2026, 9, 26), after)]
+    events = [e async for e in stream_turn(ALICE, "How did AAPL net income change from 2025 to 2026?", "t-zero")]
+    tools = [(e.data["tool"], e.data["ok"]) for e in events if e.type == "tool"]
+    assert tools == [("facts_sql", True), ("calculator", True)]  # one call: the percentage is never requested
+    assert f"{change}, computed by the calculator tool." in events[-1].data["text"]
+    assert events[-1].data["reason"] == "answered"
 
 
 THREE_YEARS = [(date(2024, 9, 28), 391_035_000_000), (date(2026, 9, 26), 478_834_000_000), (date(2025, 9, 27), 1)]
