@@ -19,6 +19,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .. import db
+from ..close import seed as close_seed
 from ..close import wiring as close_wiring
 from ..config import settings
 from ..filing_assistant import wiring as filing_wiring
@@ -41,7 +42,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # In production: the close's approvals live in Postgres, so a restart or another API task can take the decision.
     # In this demo: the same, when the database answers; else the close keeps MemorySaver, because it must run offline.
     await close_wiring.startup()
+    # In local mode with the offline model, earlier months get their history in the background (close/seed.py).
+    seeding = close_seed.at_startup()
     yield
+    if seeding:
+        seeding.cancel()
     await close_wiring.shutdown()
     await filing_wiring.shutdown()
     await db.close_pool()

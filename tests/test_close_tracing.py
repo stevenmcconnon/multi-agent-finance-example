@@ -77,6 +77,26 @@ async def test_no_span_holds_a_memo_a_card_number_or_a_token(spans):
     assert "$9,999" not in everything
 
 
+async def test_no_span_holds_a_rejection_note(spans, monkeypatch, tmp_path):
+    """The note is in the report (redacted) and in the checkpoint; never in a span attribute or event."""
+    from close_helpers import CAROL
+    from finance_agents.close import feedback
+
+    monkeypatch.setattr(feedback, "FEEDBACK_FILE", tmp_path / "rejections.jsonl")
+    setup()
+    started = await service.start_close(ALICE, ENTITY, PERIOD, "rej")
+    first, *rest = [e["id"] for e in started["package"]["entries"]]
+    note = "Duplicate of the October bill, see thread with the vendor"
+    done = await service.decide(CAROL, "rej", rest, {first: note})
+    assert next(e for e in done["report"]["entries"] if e["id"] == first)["rejection_note"] == note
+    finished = spans.get_finished_spans()
+    everything = json.dumps(
+        [{k: str(v) for k, v in s.attributes.items()} for s in finished]
+        + [[{k: str(v) for k, v in e.attributes.items()} for e in s.events] for s in finished]
+    )
+    assert "Duplicate of the October bill" not in everything
+
+
 async def test_a_retried_prepare_joins_the_first_attempts_trace(spans, monkeypatch):
     setup()
     flaky = {"left": 1}

@@ -14,9 +14,8 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ...authz import audit
-from ...close import service
+from ...close import period_state, service
 from ...close.books import PERIOD_PATTERN
-from ...close.demo_data import listing
 from ...limits import ID_PATTERN, MAX_DECISIONS, MAX_ID, EntryId, Identifier, Note
 from ..dependencies import Caller, rate_limited
 
@@ -53,9 +52,11 @@ async def close_start(body: CloseBody, principal: Caller) -> dict[str, Any]:
 
 @router.get("/close/periods")  # declared before /close/{thread_id}, which would otherwise take "periods" as a thread id
 async def close_periods(principal: Caller) -> dict[str, Any]:
-    """The committed months per entity, oldest first, and the range any other month is generated in. Another
-    organization gets {"entities": [], "generate": null}: it has no books here, as POST /close would find."""
-    return listing(principal)
+    """Each entity (with its display name) and its months, oldest first: the committed ones and the generated ones
+    somebody has run, each with where its latest close stands (close/period_state.py); and the range any other month is
+    generated in. Another organization gets {"entities": [], "generate": null}: it has no books here, as POST /close
+    would find, and never sees a thread id."""
+    return await period_state.listing(principal)
 
 
 @router.get("/close/{thread_id}")

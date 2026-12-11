@@ -1,6 +1,7 @@
 """The close's injected dependencies and the checkpointer's lifecycle: the model gateway, the tool registry, the books
-source and the LangGraph checkpointer, each built lazily and replaceable by `configure` (tests, Studio, the replay),
-and `startup`/`shutdown`, which open and close the Postgres checkpointer for the API.
+source, the ledger the period listing reads (close/period_state.py) and the LangGraph checkpointer, each built lazily
+and replaceable by `configure` (tests, Studio, the replay), and `startup`/`shutdown`, which open and close the Postgres
+checkpointer for the API.
 
 It deliberately holds no topology and no node (close/graph.py) and no start/decide/status (close/service.py). It is
 its own module because both of those need these dependencies, and neither may import the other first.
@@ -40,6 +41,7 @@ from ..config import settings
 from ..gateway import get_gateway
 from ..harness.registry import ToolRegistry
 from ..interfaces import ModelGateway
+from .ledger import Ledger, get_ledger
 from .memory import MemoryStore
 from .memory import configure as configure_memory
 from .tools import BooksSource, close_registry, demo_source
@@ -50,6 +52,7 @@ log = logging.getLogger(__name__)
 _gateway: ModelGateway | None = None
 _registry: ToolRegistry | None = None
 _books: BooksSource | None = None
+_ledger: Ledger | None = None
 _checkpointer: BaseCheckpointSaver | None = None
 _saver_cm: Any = None
 _compiled: Any = None
@@ -62,12 +65,21 @@ def configure(
     checkpointer: BaseCheckpointSaver | None = None,
     books: BooksSource | None = None,
     memory: MemoryStore | None = None,
+    ledger: Ledger | None = None,
 ) -> None:
     """`books` must be the source `registry` was built with: the Reviewer and the report read the books directly.
+    `ledger` must be the ledger `registry` was built with: the period listing checks each close against it.
     `memory` sets the close memory store; a bare `configure()` resets it too, so one call restores every default."""
-    global _gateway, _registry, _checkpointer, _books, _compiled
-    _gateway, _registry, _checkpointer, _books, _compiled = gateway, registry, checkpointer, books, None
-    if memory or not (gateway or registry or checkpointer or books):
+    global _gateway, _registry, _checkpointer, _books, _ledger, _compiled
+    _gateway, _registry, _checkpointer, _books, _ledger, _compiled = (
+        gateway,
+        registry,
+        checkpointer,
+        books,
+        ledger,
+        None,
+    )
+    if memory or not (gateway or registry or checkpointer or books or ledger):
         configure_memory(memory)
 
 
@@ -119,3 +131,7 @@ def _reg() -> ToolRegistry:
 
 def _src() -> BooksSource:
     return _books or demo_source
+
+
+def _ldg() -> Ledger:
+    return _ledger or get_ledger()

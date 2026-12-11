@@ -1,6 +1,13 @@
 """The committed demo months (close/demo_months.py) and who may read them (close/demo_data.py), offline.
 
 The answer keys are written by hand from the months' figures, in cents:
+  2026-05  bank fee 3,000 to book; an incoming wire of 125,000 the books
+           cannot identify                                           1 entry,   0 timing, 1 person -> closed
+  2026-06  invoice INV-827 15,000 not in the ledger; DEP-063 410,000
+           in transit                                                1 entry,   1 timing, 0 people -> closed
+  2026-07  annual license 240,000 for 2026-07..2027-06 expensed at
+           once: 11/12 = 220,000 to prepaid; CHK-272 60,000 not cleared
+                                                                     1 entry,   1 timing, 0 people -> closed
   2026-08  clean: everything matches and ties out                   0 entries, 0 timing, 0 people -> closed
   2026-09  bank fee 2,500; CHK-291 85,000 not yet cleared            1 entry,   1 timing, 0 people -> closed
   2026-10  INV-866 60,000 not in the ledger; DEP-095 booked 320,000,
@@ -34,10 +41,13 @@ GLOBEX = Principal(
     user_id="carol", org_id=UUID("00000000-0000-0000-0000-000000000002"), org_slug="globex", roles=["admin"]
 )
 ENTITY = "acme-us"
-PERIODS = ["2026-08", "2026-09", "2026-10", "2026-11", "2026-12"]
+PERIODS = ["2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"]
 
 # period -> one row per run: (entry kinds, timing items, items for a person, status after approving everything)
 EXPECTED = {
+    "2026-05": [({"bank_fee"}, 0, 1, "closed")],
+    "2026-06": [({"unposted_invoice"}, 1, 0, "closed")],
+    "2026-07": [({"prepaid_reclass"}, 1, 0, "closed")],
     "2026-08": [(set(), 0, 0, "closed")],
     "2026-09": [({"bank_fee"}, 1, 0, "closed")],
     "2026-10": [({"unposted_invoice"}, 0, 1, "closed")],
@@ -105,7 +115,7 @@ def test_november_is_the_pinned_month_unchanged():
 
 
 def test_only_december_is_a_year_end_and_carries_retained_earnings():
-    assert [checks.is_year_end(books(p)) for p in PERIODS] == [False, False, False, False, True]
+    assert [checks.is_year_end(books(p)) for p in PERIODS] == [False] * 7 + [True]
     assert books("2026-12").trial_balance[bk.RETAINED_EARNINGS] == 0
     assert all(bk.RETAINED_EARNINGS not in books(p).chart for p in PERIODS[:-1])
 
@@ -161,7 +171,8 @@ async def test_december_closes_the_year_on_the_second_run_with_the_hand_derived_
 
 async def test_the_months_chain_each_prior_month_is_the_month_before_after_its_entries():
     """Run in order in one ledger: each month's prior activity and opening cash are the month before's adjusted trial
-    balance, as the real graph posted it. November's prior month is October's, December's November's."""
+    balance, as the real graph posted it. May opens the chain; November's prior month is October's, December's
+    November's."""
     wire(MemoryLedger())
     for period, after in zip(PERIODS, PERIODS[1:], strict=False):
         _, done = await close_once(period)

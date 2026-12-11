@@ -1,5 +1,6 @@
 """How a demo month is put together: `assemble` derives a month's trial balance from its parts, so every committed
-(demo_months.py) and generated (generated_months.py) month balances and ties by construction; `lines` writes cash lines.
+(demo_months.py, demo_retail.py, demo_labs.py) and generated (generated_months.py) month balances and ties by
+construction; `lines` writes cash lines and `invoice` one payable.
 
 The trial balance: cash is the opening plus the books' cash lines, payables the posted invoices, prepaid its schedule,
 income and expense the month's activity, and equity the balancing figure. The bank statement opens at the books'
@@ -81,3 +82,10 @@ def assemble(
 def lines(period: str, rows: list[Row]) -> list[CashLine]:
     year, month = int(period[:4]), int(period[5:7])
     return [CashLine(date=dt.date(year, month, d), amount_cents=c, ref=r, memo=m) for d, c, r, m in rows]
+
+
+def invoice(period: str, day: int, number: str, vendor: str, cents: int, account: str, posted: bool = True) -> Invoice:
+    date = dt.date(int(period[:4]), int(period[5:7]), day)
+    return Invoice(
+        number=number, vendor=vendor, date=date, amount_cents=cents, expense_account=account, posted_to_gl=posted
+    )

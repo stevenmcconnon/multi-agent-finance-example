@@ -19,8 +19,8 @@ For a short walkthrough, open these in order and skip the rest. Each line says w
 
 1. `close/books.py`: typed records in integer cents, and one pinned month (Acme US, 2026-11) with six planted
    exceptions. Say: money is never a float, and the test month is fixed so the answer keys can be written by hand.
-   Then `close/demo_months.py` (`CATALOGUE`) and `close/generated_months.py`. Say: five committed months tell five
-   different stories, and any other month from 2025-01 to 2027-12 is synthetic, seeded from a hash, so the same
+   Then `close/demo_months.py` (`CATALOGUE`) and `close/generated_months.py`. Say: committed months for three
+   invented entities tell different stories (one blocks the close, two hold an entry a careful approver rejects), and any other month from 2025-01 to 2027-12 is synthetic, seeded from a hash, so the same
    month always gives the same books; the pinned November was not changed to make room for them.
 2. `close/checks.py` `reconcile_bank`: pure functions, no input or output, no model. Say: the answer is code, and the
    reconciliation must prove to the cent or the close stops.
@@ -78,10 +78,15 @@ pinned month, Acme US 2026-11, with six planted exceptions listed in the module 
 
     In production: the books come from the accounting system's application programming interface (API), scoped to the
     caller's tenant.
-    In this demo: committed months plus seeded synthetic months for the `acme` organization and the entity `acme-us`
+    In this demo: committed months for three invented entities plus seeded synthetic months, for the `acme` organization
     only, because the close must run offline and reproducibly.
 
-`close/demo_months.py` holds `CATALOGUE`: five committed months for `acme-us`, each with a one-line note that the API
+The organization has three entities (`close/demo_data.py` `ENTITIES`, with the display name the entity list shows):
+`acme-us` (Acme US, `close/demo_months.py`), `acme-retail` (Acme Retail, a second operating company with card
+settlements and a store lease, `close/demo_retail.py`) and `acme-labs` (Acme Labs, a small research subsidiary that
+bills its parent and runs at a loss, `close/demo_labs.py`). Every figure is invented and describes no company.
+
+`close/demo_months.py` holds `CATALOGUE`: eight committed months for `acme-us`, each with a one-line note that the API
 and the web screen show. November is `demo_books()` unchanged; the others are built through
 `close/month_assembly.py` `assemble`, which derives the trial balance from the month's parts, so each balances and its
 cash ties by construction. The months chain: each month's prior-month activity and opening cash are the month before's
@@ -90,11 +95,33 @@ and carol approves every entry:
 
 | Month | What it demonstrates | Outcome in the tests |
 |---|---|---|
+| 2026-05 | A \$30.00 wire fee to book, and a \$1,250.00 incoming wire nobody can name | One `bank_fee` entry and one item for a person; closes |
+| 2026-06 | A \$150.00 invoice missing from the ledger, and a deposit in transit | One `unposted_invoice` entry and one timing item; closes |
+| 2026-07 | A year of software paid and expensed in July | One `prepaid_reclass` entry (eleven twelfths) and one timing item; closes |
 | 2026-08 | A clean month: everything reconciles, nothing to post | No entries, no timing item, nothing for a person; closes on an empty decision |
 | 2026-09 | A \$25.00 bank fee to book and a check not yet cleared | One `bank_fee` entry and one timing item; closes |
 | 2026-10 | An invoice missing from the ledger, and a deposit the bank credited \$50.00 short | One `unposted_invoice` entry and one item for a person; closes |
 | 2026-11 | The pinned month: six planted exceptions | Three entries (`bank_fee`, `prepaid_reclass`, `unposted_invoice`), two timing items, one item for a person; closes |
 | 2026-12 | Fiscal year-end: a bank fee and an ended prepaid post first | Run 1: two entries (`bank_fee`, `elapsed_prepaid`), one timing item, the period stays open. Run 2: one `year_end_closing` entry, closes |
+
+May to July were added later and written to meet August, which did not change. The other two entities' months
+chain the same way, through the decision a careful approver makes (`tests/test_close_demo_entities.py`, keys written by
+hand; carol rejects the entry named and approves the rest):
+
+| Entity | Month | What it demonstrates | Outcome in the tests |
+|---|---|---|---|
+| acme-retail | 2026-07 | A \$45.00 card-terminal fee; Friday's card settlement in transit | One `bank_fee`, one timing item; closes |
+| acme-retail | 2026-08 | A bookkeeping bill missing from the ledger; an ACH credit nobody can name | One `unposted_invoice`, one item for a person; closes |
+| acme-retail | 2026-09 | INV-4471 keyed again as INV4471, and a \$25.00 chargeback fee | Two entries; the duplicate is rejected, so the month stays open |
+| acme-retail | 2026-10 | A year of point-of-sale software billed at once | One `prepaid_reclass`, one timing item; closes |
+| acme-retail | 2026-11 | Payables hold \$125.00 more than the ledger for INV-4520 and nothing explains it | **Blocked**: an `unexplained_difference` blocker; nothing is drafted and there is no package |
+| acme-labs | 2026-09 | A \$20.00 incoming wire fee | One `bank_fee`; closes |
+| acme-labs | 2026-10 | Two invoices missing; QH-2290 is billed to Acme US, not Acme Labs | Two entries; QH-2290 is rejected, so the month stays open |
+| acme-labs | 2026-11 | A licence true-up, an uncleared check, a deposit to name | One `unposted_invoice`, one timing item, one item for a person; closes |
+| acme-labs | 2026-12 | Fiscal year-end with nothing to adjust | One run: the `year_end_closing` entry debits retained earnings with a \$915.00 loss; closes |
+
+A rejected entry stays a draft (there is no void door, section 4), so a month with a rejection is `open`, never
+`closed`, until a person resolves the entry in the ledger.
 
 `close/generated_months.py` makes any other month from 2025-01 to 2027-12 on demand (`generate_books`,
 `planted_items`, `in_range`). Its seed is the first 16 hexadecimal digits of the SHA-256 hash (Secure Hash Algorithm,
@@ -107,7 +134,7 @@ organization, entity or month is `KeyError`, as another organization's request i
 
 Limits of a generated month: every figure is invented and describes no company; none plants a blocker, so each can
 close (the tests close 24 of them end to end in one ledger, out of order, and check the books' invariants for 216
-entity and month pairs, though only `acme-us` is served); about one month in seven, by the generator's 15% draw, has
+entity and month pairs; the three demo entities are served); about one month in seven, by the generator's 15% draw, has
 nothing planted. The 24 are a fixed sample, not every month.
 
 The package and the final report carry `books_source` (`kind` `demo` or `generated`, the seed, a note). The web screen
@@ -154,8 +181,46 @@ reservation, timeout and retry, audit row.
 | `score_anomalies` | read | analyst, admin | none | Calls the trained ranking model; changes no entry, figure or status |
 
 The tools read their books through one injected source; by default `close/demo_data.py` `demo_source` (section 1).
-The API route `GET /close/periods` lists the months it can serve: the committed ones with their notes, and the range
-of any other month that is generated (docs/CONTRACTS.md).
+The API route `GET /close/periods` lists, per entity, the months it can serve (the committed ones with their notes, and
+the generated ones somebody has run), where each month's close stands, and the range of any other month that is
+generated (docs/CONTRACTS.md).
+
+### Where a month stands, and the seeded history: `close/period_state.py`, `close/seed.py`
+
+Each month in `GET /close/periods` carries `state` (`not_started`, `awaiting_approval`, `open`, `closed`), the
+`thread_id` of its latest close, and who prepared and decided it. Nothing new is stored: `close/service.py` `closes`
+scans the checkpointer for the caller's organization's closes (one first checkpoint per thread), the latest close of the
+month that did not fail decides the state, and the ledger has the last word, because Postgres keeps checkpoints across
+a restart while the in-memory ledger and the Go service forget everything at once:
+
+1. A close that left entries in the ledger counts only while the ledger holds every one of them (the posted ones as
+   posted).
+2. A clean month that closed left no row to look up; it counts only when another close of the organization that
+   finished no later passes rule 1, which proves the ledger has not restarted since. A close that claims nothing in the
+   ledger (a waiting empty package, a blocked run) needs no proof.
+3. Anything else is stale and lists as `not_started` with no thread id, and a ledger that cannot be read proves nothing.
+   The next start runs a fresh close.
+
+    In production: the ledger is durable and answers period status itself, and a read model indexes the closes.
+    In this demo: the state is derived on each request from the checkpointer and checked against the ledger, because
+    the demo's ledger forgets on restart and a few dozen closes need no new store.
+
+`close/seed.py` gives the demo a history through the production path, `service.start_close` as alice and
+`service.decide` as carol, never by writing a checkpoint or a ledger row: acme-us May to July closed; acme-retail July
+and August closed, September decided with INV4471 rejected (open), October waiting; acme-labs September closed, October
+decided with QH-2290 rejected (open), November waiting. acme-us August to December, acme-retail November (the blocker)
+and acme-labs December (the year-end) are left for a person. It is idempotent by state: a month that is not
+`not_started` is kept, whatever it is, so a second run starts nothing and a month somebody moved on is never touched;
+a stale month is closed again under a new thread id.
+
+It runs three ways. `make close-seed` (`python -m finance_agents.close seed`) always uses the offline stand-in model
+and writes to the checkpointer and ledger its process is configured for (Postgres when it answers; set
+`HR_LEDGER_URL` to the ledger the API uses, or the in-memory ledger is gone when the command exits). The API's start-up
+schedules it in the background only when `HR_MODE` is `local` and `HR_MODEL_BACKEND` is `fake`; in any other mode or
+with a paid model it logs why and skips, because the model gateway is one per process and the seed could not use the
+stand-in without also answering a person's close with it. Scheduling adds under a millisecond to start-up; the seed
+itself took 0.93 seconds for ten months in memory, and 0.002 seconds when everything is kept (one machine, one run each,
+not a benchmark). Tests: `tests/test_close_period_state.py`, `tests/test_close_seed.py`.
 
 An entry id is a hash of its content, so proposing the same entry twice is the same entry. That is what makes
 a retry safe without a separate dedupe table.
@@ -716,15 +781,21 @@ text, are listed with their tests in [GUARDRAILS.md](GUARDRAILS.md) under "Month
   ledger is in memory unless `HR_LEDGER_URL` names the Go service (docker compose sets it for the API), and the Go
   service itself keeps entries in memory. The Terraform does not deploy the ledger. The audit log is in memory unless
   the stack is up.
-- Months: the demo has five committed months for one entity (`acme-us`, August to December 2026) and synthetic months
-  from 2025-01 to 2027-12. A generated month contains no blocker, so the demo never shows a close that cannot proceed
-  from a generated month. The blocker stories are in the evaluation scenarios, not the months.
+- Months: the demo has seventeen committed months for three invented entities (`acme-us` May to December 2026,
+  `acme-retail` July to November, `acme-labs` September to December) and synthetic months from 2025-01 to 2027-12. A
+  generated month contains no blocker; acme-retail November is the one committed month that blocks the close.
+- The seeded history is made by the offline stand-in model, not a language model, and by the demo's own alice and
+  carol. After the in-memory ledger restarts while Postgres keeps its idempotency keys, a fresh close's posts return
+  the cached success and post nothing (the item below on idempotency keys): the period list then shows the month as
+  not started, never as closed, and the seed logs a warning naming the month. Restart both, or clear the keys.
+- A clean month closed before any entry of its organization was posted cannot be proven against the ledger and lists
+  as not started (rule 2 in section 3); the seed always posts first, so the demo does not hit it.
 - The books carry no reconciling item from the month before (the `reconcile_bank` shortcut in `close/checks.py`), so
   every month's bank statement opens at the books' opening balance. September's uncleared check and October's short
   deposit therefore never reach the next month's statement, and a check that clears in a later month would block it.
 - A month's income and expense balances are that month's activity, not the year to date (the shortcut in
   `close/month_assembly.py`), so December's closing entry closes December's activity.
-- `tests/test_close_months_go_ledger.py` closes the five committed months and six generated months (the first
+- `tests/test_close_months_go_ledger.py` closes every committed month of the three entities and six generated months (the first
   generated December, the first month that plants nothing, and four chosen with a fixed seed) through the real graph
   against the Go ledger, each under a fresh organization, and checks each month's outcome; it also closes December
   twice and replays it a third time. It runs when `LEDGER_TEST_URL` is set (`make test-ledger-months`; CI sets it) and

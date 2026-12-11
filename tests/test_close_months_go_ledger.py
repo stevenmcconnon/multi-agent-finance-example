@@ -1,4 +1,5 @@
-"""The committed and generated demo months, closed through the real graph against the Go ledger service.
+"""The committed months of every demo entity and a sample of generated months, closed through the real graph against
+the Go ledger service.
 
 tests/test_close_demo_months.py and tests/test_close_generated_months.py run the same months against the in-memory
 ledger. This file replays them with the HTTP adapter (delegated tokens, the service's own rules) so a rule only one
@@ -20,13 +21,14 @@ import random
 import uuid
 
 import pytest
-from finance_agents.close import generated_months, service, wiring
+from finance_agents.close import feedback, generated_months, service, wiring
 from finance_agents.close.demo_data import demo_source
 from finance_agents.close.ledger import HttpLedger
 from finance_agents.close.tools import close_registry
 from finance_agents.contracts import Principal
 from finance_agents.gateway import FakeGateway
 from langgraph.checkpoint.memory import MemorySaver
+from test_close_demo_entities import EXPECTED as ENTITY_EXPECTED
 from test_close_demo_months import ENTITY, EXPECTED, PERIODS
 from test_close_generated_months import ENTRY_KIND, GENERATED
 
@@ -39,6 +41,12 @@ def _generated_sample() -> list[str]:
     clean = next(p for p in GENERATED if not generated_months.planted_items(ENTITY, p))
     others = [p for p in GENERATED if p not in (december, clean)]
     return [december, clean, *random.Random(2026).sample(others, 4)]
+
+
+@pytest.fixture(autouse=True)
+def quiet_feedback(monkeypatch, tmp_path):
+    """Rejections in these tests go to a temporary file, not data/close_feedback.jsonl."""
+    monkeypatch.setattr(feedback, "FEEDBACK_FILE", tmp_path / "rejections.jsonl")
 
 
 @pytest.fixture(autouse=True)
@@ -102,6 +110,29 @@ async def test_december_closes_the_year_on_its_second_run_on_the_go_ledger():
     # A third run replays the stored closing entry (same id, same source and memo) and finds nothing to propose.
     again, done = await close_once(alice, carol, "2026-12")
     assert again["entries"] == [] and done["status"] == "closed"
+
+
+@pytest.mark.parametrize("entity,period", [(e, p) for e, months in ENTITY_EXPECTED.items() for p in months])
+async def test_each_month_of_the_other_entities_reaches_its_outcome_on_the_go_ledger(entity, period):
+    """acme-retail and acme-labs with the hand-written decision: carol rejects the entry named, approves the rest."""
+    alice, carol = tenant()
+    wire_http()
+    want_kinds, timing, people, reject, status = ENTITY_EXPECTED[entity][period]
+    started = await service.start_close(alice, entity, period, f"h-{uuid.uuid4().hex}")
+    package = started["package"]
+    rejected = {e["id"]: "rejected in the test" for e in package["entries"] if e["source"] == reject}
+    approved = [e["id"] for e in package["entries"] if e["id"] not in rejected]
+    done = await service.decide(carol, started["thread_id"], approved, rejected)
+    assert kinds(package) == want_kinds and bool(rejected) == bool(reject)
+    assert (len(package["timing"]), len(package["needs_a_person"])) == (timing, people)
+    assert done["status"] == status, done["report"]["reason"]
+
+
+async def test_the_blocked_month_is_blocked_on_the_go_ledger():
+    alice, _ = tenant()
+    wire_http()
+    out = await service.start_close(alice, "acme-retail", "2026-11", f"h-{uuid.uuid4().hex}")
+    assert out["status"] == "blocked"
 
 
 @pytest.mark.parametrize("period", _generated_sample())

@@ -10,6 +10,7 @@ import pytest
 
 os.environ.setdefault("OTEL_SDK_DISABLED", "true")  # no span exporters during tests
 from finance_agents.authz import audit
+from finance_agents.close import seed
 from finance_agents.contracts import Chunk, Fact, Principal, RetrievalRequest, RetrievalResult
 from finance_agents.harness import runner
 
@@ -89,4 +90,6 @@ def offline(monkeypatch):
     monkeypatch.setattr(audit, "AUDIT_SINK", sink)
     monkeypatch.setattr(runner, "IDEMPOTENCY", {})
     monkeypatch.setattr(runner, "_breakers", {})
+    # An API start-up in a test seeds nothing: several tests start the real lifespan against the developer's Postgres.
+    monkeypatch.setattr(seed, "at_startup", lambda: None)
     return events

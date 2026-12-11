@@ -1,6 +1,7 @@
 """`uv run python -m finance_agents.close run [--period YYYY-MM]`: one full month-end close, offline, printed for a
-person to read; `periods` lists the months there are books for (close/demo_data.py). A year-end whose first approval
-posts adjusting entries is run a second time for the closing entry (close/year_end.py).
+person to read; `periods` lists the months there are books for (close/demo_data.py); `seed` puts the demo's earlier
+months in their lived-in state (close/seed.py) in the checkpointer and ledger this process is configured for. A year-end
+whose first approval posts adjusting entries is run a second time for the closing entry (close/year_end.py).
 
 In production: a Principal is built only from a verified token (harness/identity.py).
 In this demo: the three seeded identities are built in code, because the demo runs with the database down.
@@ -187,8 +188,39 @@ def periods() -> None:
     """The months there are books for: the committed ones, and the range any other month is generated in."""
     found = listing(PEOPLE["alice"])
     for e in found["entities"]:
-        _echo(e["entity"])
+        _echo(f"{e['entity']} ({e['name']})")
         for p in e["periods"]:
             _echo(f"- {p['period']}  {p['label']}: {p['note']}", 2)
     g = found["generate"]
     _echo(f"Any other month from {g['from']} to {g['to']}: synthetic books generated from a fixed seed.")
+
+
+@app.command()
+def seed() -> None:
+    """Close the demo's earlier months through the production path (close/seed.py), always with the offline stand-in
+    model. With Postgres up the checkpoints persist; set HR_LEDGER_URL to the ledger the API uses, or the in-memory
+    ledger this process holds is gone when it exits and the API will list those months as not started."""
+    from ..config import settings
+    from ..gateway import FakeGateway
+    from . import seed as seeding
+    from . import wiring
+
+    async def sink(*_: Any) -> None:
+        return None
+
+    audit.AUDIT_SINK = sink
+    runner.IDEMPOTENCY = {}
+
+    async def go() -> list[tuple[str, str, str]]:
+        wiring.configure(gateway=FakeGateway())  # zero cost whatever HR_MODEL_BACKEND says
+        await wiring.startup()
+        try:
+            saver = type(wiring._checkpointer).__name__ if wiring._checkpointer else "MemorySaver (this process only)"
+            ledger = settings.hr_ledger_url or "in memory (this process only)"
+            typer.echo(f"offline stand-in model; checkpointer: {saver}; ledger: {ledger}")
+            return await seeding.seed()
+        finally:
+            await wiring.shutdown()
+
+    for entity, period, what in asyncio.run(go()):
+        _echo(f"{entity} {period}: {what}")

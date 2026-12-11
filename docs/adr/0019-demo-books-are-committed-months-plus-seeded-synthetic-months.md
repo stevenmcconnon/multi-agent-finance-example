@@ -68,3 +68,19 @@ generated months closed end to end in one ledger), `tests/test_api_close.py`.
 - The generated range ends in 2027-12 and starts in 2025-01 because the tests cover that range; a month outside it is a
   failed close, not an error from the route.
 - Not measured: no load or latency figure is claimed for generating a month.
+
+## Amendment, 2026-12-11: three entities, and a seeded history
+
+- The organization now has three entities (`close/demo_data.py` `ENTITIES`, each with a display name): `acme-us` gained
+  May to July 2026, written to meet August, which did not change; `acme-retail` (`close/demo_retail.py`, July to
+  November) and `acme-labs` (`close/demo_labs.py`, September to December) are new. Between them they show what the
+  first five months did not: an item at the bank nobody can name, an entry a careful approver rejects (a duplicate
+  invoice; an invoice billed to the parent), a month that BLOCKS the close (a payables subledger edited after posting),
+  and a year-end that closes a loss in one run. Generated months are served for all three. The consequence above that
+  "only `acme-us` has books" no longer holds, and the blocker story now lives in a month a visitor can pick.
+- `GET /close/periods` adds each entity's `name` and each month's `state`, `thread_id`, `prepared_by` and `decided_by`,
+  derived from the checkpointer and confirmed against the ledger (`close/period_state.py`), and lists generated months
+  somebody has run. `close/seed.py` closes earlier months through `service.start_close` and `service.decide` at API
+  start-up in local mode with the offline model, or by `make close-seed`. The rule for a checkpoint the ledger no
+  longer bears out is in docs/CLOSE.md section 3.
+- Every month in the first five is byte-identical; `evals/baseline.json` did not change.

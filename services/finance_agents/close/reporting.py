@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..contracts import Principal
+from ..guardrails.input import redact
 from . import CLOSE_AGENT_VERSION, anomaly, checks
 from .demo_data import books_source, demo_source
 from .tools import BooksSource
@@ -90,7 +91,16 @@ def final_report(state: Mapping[str, Any], source: BooksSource, stopped: str | N
     elif stopped:
         reason = "a reconciliation does not prove"
     ok_ids = {p["id"] for p in state.get("posted", []) if p["ok"]}
-    entries = [{**e, "status": "posted" if e["id"] in ok_ids else "draft"} for e in state.get("entries", [])]
+    rejected = (state.get("decision") or {}).get("rejected", {})
+    entries = [
+        {
+            **e,
+            "status": "posted" if e["id"] in ok_ids else "draft",
+            # free text a person typed: redacted as the feedback row and the run log redact it
+            **({"rejection_note": redact(rejected[e["id"]])[0]} if e["id"] in rejected else {}),
+        }
+        for e in state.get("entries", [])
+    ]
     earlier = state.get("posted_earlier", [])
     snapshot = None
     try:
@@ -107,6 +117,7 @@ def final_report(state: Mapping[str, Any], source: BooksSource, stopped: str | N
         "release": state.get("release"),
         "status": status,
         "reason": reason,
+        "decided_by": (state.get("approver") or {}).get("user_id"),  # None until a person decides the package
         "entity": state["entity"],
         "period": state["period"],
         "findings": sorted(state.get("findings", []), key=lambda f: f["id"]),

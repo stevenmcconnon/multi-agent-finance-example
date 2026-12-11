@@ -45,11 +45,13 @@ def client(monkeypatch):
         return await identity.verify_token(token, org_resolver=org, groups=groups)
 
     monkeypatch.setattr(dependencies, "verify_token", verify)
+    ledger = MemoryLedger()
     wiring.configure(
         gateway=FakeGateway(),
-        registry=close_registry(books=demo_source, ledger=MemoryLedger()),
+        registry=close_registry(books=demo_source, ledger=ledger),
         checkpointer=MemorySaver(),
         books=demo_source,
+        ledger=ledger,
     )
     with TestClient(api.app) as c:
         yield c
@@ -191,8 +193,23 @@ def test_the_api_lifespan_starts_and_stops_the_close_checkpointer(monkeypatch):
 
 
 # ---------- the months a caller may close (close/demo_data.py) ----------
-def test_periods_lists_the_catalogue_and_the_generated_range_for_acme(client):
-    from finance_agents.close.demo_months import CATALOGUE
+def test_periods_lists_each_entity_its_months_and_their_state_for_acme(client):
+    from finance_agents.close import demo_labs, demo_months, demo_retail
+
+    def months(catalogue, labels):
+        return [
+            {
+                "period": p,
+                "label": label,
+                "source": "demo",
+                "note": catalogue[p].note,
+                "state": "not_started",
+                "thread_id": None,
+                "prepared_by": None,
+                "decided_by": None,
+            }
+            for p, label in labels
+        ]
 
     r = client.get("/close/periods", headers=_auth("alice"))
     assert r.status_code == 200
@@ -200,20 +217,70 @@ def test_periods_lists_the_catalogue_and_the_generated_range_for_acme(client):
         "entities": [
             {
                 "entity": "acme-us",
-                "periods": [
-                    {"period": p, "label": label, "source": "demo", "note": CATALOGUE[p].note}
-                    for p, label in (
+                "name": "Acme US",
+                "periods": months(
+                    demo_months.CATALOGUE,
+                    (
+                        ("2026-05", "May 2026"),
+                        ("2026-06", "June 2026"),
+                        ("2026-07", "July 2026"),
                         ("2026-08", "August 2026"),
                         ("2026-09", "September 2026"),
                         ("2026-10", "October 2026"),
                         ("2026-11", "November 2026"),
                         ("2026-12", "December 2026"),
-                    )
-                ],
-            }
+                    ),
+                ),
+            },
+            {
+                "entity": "acme-retail",
+                "name": "Acme Retail",
+                "periods": months(
+                    demo_retail.CATALOGUE,
+                    (
+                        ("2026-07", "July 2026"),
+                        ("2026-08", "August 2026"),
+                        ("2026-09", "September 2026"),
+                        ("2026-10", "October 2026"),
+                        ("2026-11", "November 2026"),
+                    ),
+                ),
+            },
+            {
+                "entity": "acme-labs",
+                "name": "Acme Labs",
+                "periods": months(
+                    demo_labs.CATALOGUE,
+                    (
+                        ("2026-09", "September 2026"),
+                        ("2026-10", "October 2026"),
+                        ("2026-11", "November 2026"),
+                        ("2026-12", "December 2026"),
+                    ),
+                ),
+            },
         ],
         "generate": {"from": "2025-01", "to": "2027-12"},
     }
+
+
+def test_periods_shows_a_close_to_its_organization_and_never_to_another(client):
+    started = _start(client)
+    thread = started["thread_id"]
+    nov = next(
+        p
+        for e in client.get("/close/periods", headers=_auth("bob")).json()["entities"]
+        for p in e["periods"]
+        if e["entity"] == "acme-us" and p["period"] == "2026-11"
+    )
+    assert (nov["state"], nov["thread_id"], nov["prepared_by"], nov["decided_by"]) == (
+        "awaiting_approval",
+        thread,
+        "alice",
+        None,
+    )
+    other = client.get("/close/periods", headers=_auth("carol", "globex"))
+    assert other.json() == {"entities": [], "generate": None} and thread not in other.text
 
 
 def test_periods_for_another_organization_is_empty_and_needs_a_token(client):
