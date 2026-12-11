@@ -27,15 +27,20 @@ Go's plain-text 404 or 405.
 | `id_conflict` | 409 | The id exists with a different entity, period or lines |
 | `period_closed` | 409 | The period is closed to new entries and new approvals |
 | `open_drafts` | 409 | The period still has draft entries; the detail lists them |
+| `year_end_closing_required` | 409 | The fiscal year-end period cannot close while a revenue or expense account is not closed to retained earnings |
 | `body_too_large` | 413 | The request body exceeds 1 MiB |
 | `invalid_entry`, `invalid_period` | 422 | The first validation problem |
+| `invalid_closing_entry` | 422 | An entry sourced `year_end_closing:` touches an account other than revenue, expense or retained earnings (3100) |
 
 ## Ledger rules
 
 - An entry needs an id, an entity, a `YYYY-MM` period and at least two lines. Each line has an account and exactly one of `debit_cents` or `credit_cents` above zero. Total debits must equal total credits.
 - Drafting is idempotent on the id within an org. Order: an existing id with the same entity, period and lines returns the stored entry (200); an existing id with different ones is `id_conflict`; only a new entry is checked against a closed period.
 - Posting is idempotent. Order: `not_found`; an already posted entry returns unchanged (200) for any caller with the scope, the first approver stays; then `separation_of_duties` (the human who prepared an entry cannot post it); then `period_closed`.
-- A period closes only when it has no drafts. A closed period refuses new entries, and retries of stored ones stay safe.
+- A period closes only when it has no drafts. The fiscal year-end period (`LEDGER_FISCAL_YEAR_END_MONTH`, default 12) also needs every revenue or expense account (account numbers starting 4 to 9) that the year's posted entries touched to have a closing entry as its latest posting (source starts `year_end_closing:`); otherwise `year_end_closing_required`. A closing entry is checked when drafted: it may touch only revenue accounts, expense accounts and retained earnings (3100, absent in a break-even year), else `invalid_closing_entry`.
+
+  In production: the ledger holds the balances and refuses to close the year while any income or expense balance is non-zero.
+  In this demo: the rule is shape and order, not a balance proof, because the ledger holds postings but not opening balances (the period's trial balance lives in the Python books), so it cannot check that a closing entry clears an account or posts the right amount to retained earnings. The ledger's own chart decides the account type, never the caller. A closed period refuses new entries, and retries of stored ones stay safe.
 - This order matches the Python in-memory ledger (`services/finance_agents/close/ledger.py`, class `MemoryLedger`).
 
 ## Token rules

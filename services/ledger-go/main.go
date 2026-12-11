@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -27,7 +29,24 @@ func env(key, fallback string) string {
 	return fallback
 }
 
+// probe is the container health check: the image has no shell or curl, so the binary asks its own /healthz.
+func probe() int {
+	_, port, _ := strings.Cut(env("LEDGER_ADDR", ":8090"), ":")
+	resp, err := http.Get("http://127.0.0.1:" + port + "/healthz")
+	if err != nil {
+		return 1
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
+}
+
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "-healthcheck" {
+		os.Exit(probe())
+	}
 	cfg := config{
 		addr:     env("LEDGER_ADDR", ":8090"),
 		resource: env("LEDGER_RESOURCE", "http://localhost:8090"),
@@ -37,10 +56,15 @@ func main() {
 		issuer: env("LEDGER_ISSUER", "multi-agent-finance-example-local"),
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	yearEnd, err := strconv.Atoi(env("LEDGER_FISCAL_YEAR_END_MONTH", "12"))
+	if err != nil || yearEnd < 1 || yearEnd > 12 {
+		logger.Error("LEDGER_FISCAL_YEAR_END_MONTH must be 1 to 12")
+		os.Exit(1)
+	}
 
 	srv := &http.Server{
 		Addr:              cfg.addr,
-		Handler:           newHandler(cfg, NewStore(), logger),
+		Handler:           newHandler(cfg, NewStore(yearEnd), logger),
 		ReadHeaderTimeout: 10 * time.Second,
 		// shortcut: fixed timeouts, tune when a request legitimately runs longer
 		ReadTimeout:  30 * time.Second, // a client that never sends its body must not hold a connection

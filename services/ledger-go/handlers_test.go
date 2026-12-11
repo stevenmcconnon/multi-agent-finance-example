@@ -23,7 +23,7 @@ const (
 )
 
 func newTestHandler() http.Handler {
-	return newHandler(testCfg, NewStore(), slog.New(slog.DiscardHandler))
+	return newHandler(testCfg, NewStore(12), slog.New(slog.DiscardHandler))
 }
 
 func validClaims(org, sub, scope string) jwt.MapClaims {
@@ -285,7 +285,7 @@ func TestClosePeriod(t *testing.T) {
 
 func TestRequestLogNamesTheCallerAndNeverTheToken(t *testing.T) {
 	var logs bytes.Buffer
-	h := newHandler(testCfg, NewStore(), slog.New(slog.NewJSONHandler(&logs, nil)))
+	h := newHandler(testCfg, NewStore(12), slog.New(slog.NewJSONHandler(&logs, nil)))
 	token := mint(t, "acme", "alice", allScopes)
 	call(h, "GET", "/v1/entries?period=2026-11", token, "")
 
@@ -325,7 +325,7 @@ func TestTraceIDIsTakenOnlyFromAWellFormedTraceparent(t *testing.T) {
 
 func TestRequestLogCarriesTheTraceID(t *testing.T) {
 	var logs bytes.Buffer
-	h := newHandler(testCfg, NewStore(), slog.New(slog.NewJSONHandler(&logs, nil)))
+	h := newHandler(testCfg, NewStore(12), slog.New(slog.NewJSONHandler(&logs, nil)))
 	req := httptest.NewRequest("GET", "/healthz", nil)
 	req.Header.Set("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
 	h.ServeHTTP(httptest.NewRecorder(), req)
@@ -337,4 +337,14 @@ func TestRequestLogCarriesTheTraceID(t *testing.T) {
 	if strings.Contains(logs.String(), "trace_id") {
 		t.Fatalf("a request without a traceparent logged a trace id: %s", logs.String())
 	}
+}
+
+func TestYearEndCloseOverHTTP(t *testing.T) {
+	h := newTestHandler()
+	alice, bob := mint(t, "acme", "alice", "ledger:draft"), mint(t, "acme", "bob", "ledger:post")
+	body := `{"id":"je_1","entity":"acme-us","period":"2026-12","memo":"m","source":"s","lines":[` +
+		`{"account":"6900","debit_cents":3500},{"account":"1000","credit_cents":3500}]}`
+	expect(t, call(h, "POST", "/v1/entries", alice, body), 201, "")
+	expect(t, call(h, "POST", "/v1/entries/je_1/post", bob, ""), 200, "")
+	expect(t, call(h, "POST", "/v1/periods/acme-us/2026-12/close", bob, ""), 409, "year_end_closing_required")
 }

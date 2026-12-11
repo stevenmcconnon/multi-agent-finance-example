@@ -85,3 +85,92 @@ async def test_a_period_closes_only_without_drafts_and_then_refuses_changes(ledg
     assert (await ledger.draft(ALICE, "agent:preparer", e)).status == "posted"
     late = entry(entity)
     assert await refusal(ledger.post(CAROL, "agent:controller-desk", late.id)) == "not_found"
+
+
+async def test_a_year_end_period_cannot_close_while_income_and_expense_accounts_are_open(ledger):
+    entity = f"ent-{uuid.uuid4().hex[:8]}"
+
+    def make(source: str, lines: list[JournalLine]) -> JournalEntry:
+        return entry(entity, lines).model_copy(update={"period": "2026-12", "source": source})
+
+    async def post(e: JournalEntry) -> None:
+        await ledger.draft(ALICE, "agent:preparer", e)
+        await ledger.post(CAROL, "agent:controller-desk", e.id)
+
+    close = lambda: ledger.close_period(CAROL, "agent:controller-desk", entity, "2026-12")  # noqa: E731
+    await post(make("bank_fee:1", LINES))
+    assert await refusal(close()) == "year_end_closing_required"
+    # A closing entry names the account, so the year may close; the same close in another org is its own question.
+    await post(
+        make(
+            "year_end_closing:2026-12",
+            [JournalLine(account="6900", credit_cents=3_500), JournalLine(account="3100", debit_cents=3_500)],
+        )
+    )
+    await close()
+
+
+async def test_an_adjustment_posted_after_the_closing_entry_reopens_the_year(ledger):
+    entity = f"ent-{uuid.uuid4().hex[:8]}"
+
+    async def post(source: str, lines: list[JournalLine]) -> None:
+        e = entry(entity, lines).model_copy(update={"period": "2026-12", "source": source})
+        await ledger.draft(ALICE, "agent:preparer", e)
+        await ledger.post(CAROL, "agent:controller-desk", e.id)
+
+    await post("x", LINES)
+    await post(
+        "year_end_closing:2026-12",
+        [JournalLine(account="6900", credit_cents=3_500), JournalLine(account="3100", debit_cents=3_500)],
+    )
+    await post("late", LINES)
+    assert (
+        await refusal(ledger.close_period(CAROL, "agent:controller-desk", entity, "2026-12"))
+        == "year_end_closing_required"
+    )
+
+
+async def test_a_month_that_is_not_the_year_end_closes_with_income_and_expense_postings(ledger):
+    entity = f"ent-{uuid.uuid4().hex[:8]}"
+    e = entry(entity)  # 2026-11 against the default December year-end
+    await ledger.draft(ALICE, "agent:preparer", e)
+    await ledger.post(CAROL, "agent:controller-desk", e.id)
+    await ledger.close_period(CAROL, "agent:controller-desk", entity, "2026-11")
+
+
+async def test_a_closing_entry_may_touch_only_income_statement_accounts_and_retained_earnings(ledger):
+    entity = f"ent-{uuid.uuid4().hex[:8]}"
+
+    def closing(lines: list[JournalLine]) -> JournalEntry:
+        return entry(entity, lines).model_copy(update={"period": "2026-12", "source": "year_end_closing:2026-12"})
+
+    # Revenue against cash with the closing prefix is not a closing entry, and nothing reaches retained earnings.
+    forged = closing([JournalLine(account="4000", debit_cents=100), JournalLine(account="1000", credit_cents=100)])
+    assert await refusal(ledger.draft(ALICE, "agent:preparer", forged)) == "invalid_closing_entry"
+    equity = closing([JournalLine(account="6900", credit_cents=100), JournalLine(account="3200", debit_cents=100)])
+    assert await refusal(ledger.draft(ALICE, "agent:preparer", equity)) == "invalid_closing_entry"
+    assert await ledger.entries(ALICE, "agent:preparer", entity, "2026-12") == []
+    profit = closing([JournalLine(account="4000", debit_cents=100), JournalLine(account="3100", credit_cents=100)])
+    break_even = closing([JournalLine(account="4000", debit_cents=100), JournalLine(account="6900", credit_cents=100)])
+    for legitimate in (profit, break_even):
+        await ledger.draft(ALICE, "agent:preparer", legitimate)
+    # The same lines without the closing source are an ordinary entry.
+    plain = forged.model_copy(update={"id": "je_" + uuid.uuid4().hex[:16], "source": "adjustment:1"})
+    await ledger.draft(ALICE, "agent:preparer", plain)
+
+
+async def test_a_forged_closing_entry_cannot_close_the_year(ledger):
+    entity = f"ent-{uuid.uuid4().hex[:8]}"
+    e = entry(entity, [JournalLine(account="4000", debit_cents=100), JournalLine(account="1000", credit_cents=100)])
+    e = e.model_copy(update={"period": "2026-12", "source": "year_end_closing:2026-12"})
+    assert await refusal(ledger.draft(ALICE, "agent:preparer", e)) == "invalid_closing_entry"
+    revenue = entry(
+        entity, [JournalLine(account="1000", debit_cents=100), JournalLine(account="4000", credit_cents=100)]
+    )
+    revenue = revenue.model_copy(update={"period": "2026-12"})
+    await ledger.draft(ALICE, "agent:preparer", revenue)
+    await ledger.post(CAROL, "agent:controller-desk", revenue.id)
+    assert (
+        await refusal(ledger.close_period(CAROL, "agent:controller-desk", entity, "2026-12"))
+        == "year_end_closing_required"
+    )

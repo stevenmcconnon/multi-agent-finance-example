@@ -12,13 +12,15 @@ import (
 const maxBodyBytes = 1 << 20 // 1 MiB
 
 var ruleStatus = map[string]int{
-	"invalid_entry":        http.StatusUnprocessableEntity,
-	"invalid_period":       http.StatusUnprocessableEntity,
-	"not_found":            http.StatusNotFound,
-	"separation_of_duties": http.StatusForbidden,
-	"period_closed":        http.StatusConflict,
-	"id_conflict":          http.StatusConflict,
-	"open_drafts":          http.StatusConflict,
+	"invalid_entry":             http.StatusUnprocessableEntity,
+	"invalid_period":            http.StatusUnprocessableEntity,
+	"invalid_closing_entry":     http.StatusUnprocessableEntity,
+	"not_found":                 http.StatusNotFound,
+	"separation_of_duties":      http.StatusForbidden,
+	"period_closed":             http.StatusConflict,
+	"id_conflict":               http.StatusConflict,
+	"open_drafts":               http.StatusConflict,
+	"year_end_closing_required": http.StatusConflict,
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

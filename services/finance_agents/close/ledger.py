@@ -27,7 +27,12 @@ from ..config import settings
 from ..contracts import Principal
 from ..harness.delegation import exchange
 from ..harness.runner import TransientError
+from .books import FISCAL_YEAR_END_MONTH, RETAINED_EARNINGS, account_type
 from .checks import JournalEntry
+
+# A posted entry with this source prefix closes the accounts it touches (close/year_end.py CLOSING; the Go ledger
+# holds the same string). Not imported from year_end, which imports the tools that import this module.
+CLOSING_SOURCE = "year_end_closing:"
 
 
 class LedgerError(Exception):
@@ -49,8 +54,33 @@ def _same(a: JournalEntry, b: JournalEntry) -> bool:
     return (a.entity, a.period, a.lines) == (b.entity, b.period, b.lines)
 
 
+def _closing_shape(entry: JournalEntry) -> None:
+    """A closing entry may touch only revenue accounts, expense accounts and retained earnings (a break-even year has
+    no retained-earnings line, so that line is optional)."""
+    if not entry.source.startswith(CLOSING_SOURCE):
+        return
+    for line in entry.lines:
+        if account_type(line.account) not in ("revenue", "expense") and line.account != RETAINED_EARNINGS:
+            raise LedgerError(
+                "invalid_closing_entry",
+                f"a closing entry may touch only revenue, expense and {RETAINED_EARNINGS}, not {line.account}",
+            )
+
+
+def _in_fiscal_year(period: str, year_end: str) -> bool:
+    """Whether `period` is one of the twelve months ending at `year_end` (both YYYY-MM)."""
+
+    def index(p: str) -> int:
+        return int(p[:4]) * 12 + int(p[5:7])
+
+    return 0 <= index(year_end) - index(period) < 12
+
+
 class MemoryLedger:
-    def __init__(self) -> None:
+    def __init__(self, fiscal_year_end_month: int = FISCAL_YEAR_END_MONTH) -> None:
+        # shortcut: one year-end month for every entity, as in the Go service; upgrade to a per-entity setting.
+        self._fiscal_year_end_month = fiscal_year_end_month
+        self._posted_order: dict[tuple[str, str], int] = {}  # (org slug, entry id) -> posting sequence
         self._entries: dict[tuple[str, str], JournalEntry] = {}  # (org slug, entry id)
         self._closed: set[tuple[str, str, str]] = set()  # (org slug, entity, period)
 
@@ -59,6 +89,7 @@ class MemoryLedger:
             raise LedgerError("period_closed", f"{entity} {period} is closed")
 
     async def draft(self, principal: Principal, actor: str, entry: JournalEntry) -> JournalEntry:
+        _closing_shape(entry)  # first, as the Go service validates before it looks the id up
         key = (principal.org_slug, entry.id)
         if (stored := self._entries.get(key)) is not None:
             if not _same(stored, entry):
@@ -80,6 +111,7 @@ class MemoryLedger:
         if stored.prepared_by == principal.user_id:
             raise LedgerError("separation_of_duties", f"{principal.user_id} prepared {entry_id} and cannot approve it")
         self._check_open(principal.org_slug, stored.entity, stored.period)
+        self._posted_order[key] = len(self._posted_order) + 1
         self._entries[key] = stored.model_copy(
             update={"status": "posted", "approved_by": principal.user_id, "approved_via": actor}
         )
@@ -99,7 +131,41 @@ class MemoryLedger:
         drafts = [e.id for e in await self.entries(principal, actor, entity, period) if e.status == "draft"]
         if drafts:
             raise LedgerError("open_drafts", ", ".join(drafts))
+        if int(period[5:7]) == self._fiscal_year_end_month and (
+            open_ := self._accounts_not_last_closed_by_closing_entry(principal, entity, period)
+        ):
+            raise LedgerError(
+                "year_end_closing_required", "income and expense accounts not closed: " + ", ".join(open_)
+            )
         self._closed.add((principal.org_slug, entity, period))
+
+    def _accounts_not_last_closed_by_closing_entry(self, principal: Principal, entity: str, period: str) -> list[str]:
+        """Income and expense accounts the year's posted entries touched whose latest posting is not a closing entry.
+        A closing entry is shaped when drafted (`_closing_shape`), so its source prefix alone no longer decides.
+
+        In production: each account's balance from the accounting system's trial balance, opening balances included;
+        the ledger refuses to close the year while any income or expense balance is non-zero.
+        In this demo: a shape-and-order rule, not a balance proof: each touched account's latest posting must be an
+        entry that touches only revenue, expense and retained earnings. The ledger holds postings but not opening
+        balances (the opening trial balance lives in the books), so it cannot check that the closing entry clears the
+        account or posts the right amount to retained earnings. A year with no posted income or expense activity
+        passes (the close tool still checks it), and an account whose postings net to zero but which a closing entry
+        omits stays open until one names it.
+        """
+        last: dict[str, int] = {}
+        closed_at: dict[str, int] = {}
+        for key, e in self._entries.items():
+            if key[0] != principal.org_slug or e.entity != entity or e.status != "posted":
+                continue
+            if not _in_fiscal_year(e.period, period):
+                continue
+            n = self._posted_order[key]
+            for line in e.lines:
+                if account_type(line.account) in ("revenue", "expense"):
+                    last[line.account] = max(last.get(line.account, 0), n)
+                    if e.source.startswith(CLOSING_SOURCE):
+                        closed_at[line.account] = max(closed_at.get(line.account, 0), n)
+        return sorted(a for a, n in last.items() if closed_at.get(a) != n)
 
 
 class HttpLedger:

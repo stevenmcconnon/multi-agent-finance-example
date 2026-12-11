@@ -75,6 +75,7 @@ services:
     environment:
       <<: *app-env
       HR_MODEL_BACKEND:
+      HR_LEDGER_URL: http://ledger:8090   # points the close at the Go ledger below; unset, the api uses the in-memory one
       AWS_REGION:
       AWS_PROFILE:
       AWS_ACCESS_KEY_ID:
@@ -90,6 +91,26 @@ services:
       postgres: { condition: service_healthy }
       valkey: { condition: service_started }
       otel-collector: { condition: service_started }
+      ledger: { condition: service_healthy }
+
+  # The Go ledger (services/ledger-go): the journal the close drafts, posts and closes periods in, and the owner of
+  # the year-end rule. The api reaches it through HR_LEDGER_URL (set below); with that variable unset the api falls
+  # back to the in-memory ledger, which forgets every entry on restart.
+  # In production: the accounting system's journal API, or this service on Postgres with RS256 tokens.
+  # In this demo: an in-memory store, because the demo needs no durability; entries still vanish when this
+  #   container restarts. HR_JWT_SECRET must match the api's (both read the same root .env).
+  ledger:
+    build: services/ledger-go
+    environment:
+      LEDGER_RESOURCE: ${HR_LEDGER_RESOURCE:-http://localhost:8090}
+      HR_JWT_SECRET: ${HR_JWT_SECRET:-dev-only-change-me}
+      LEDGER_FISCAL_YEAR_END_MONTH: ${LEDGER_FISCAL_YEAR_END_MONTH:-12}
+    ports: ["8090:8090"]
+    healthcheck:   # the image is distroless (no shell, no curl), so the binary probes its own /healthz
+      test: ["CMD", "/ledger", "-healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   # `docker compose --profile temporal up` runs ingestion through Temporal instead of inline.
   ingest-worker:
