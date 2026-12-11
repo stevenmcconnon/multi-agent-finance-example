@@ -12,7 +12,7 @@ two careful accountants would compute the same way is code.
 
 ## Decision
 
-A small statistical scorer (`close/anomaly.py`) produces one thing: a score and plain-words reasons for where to look
+A small statistical scorer (the package `close/anomaly/`) produces one thing: a score and plain-words reasons for where to look
 first. It never creates, changes or blocks an entry, a finding, a figure or a status, and the threshold still decides
 what is flagged.
 
@@ -41,7 +41,7 @@ what is flagged.
 
 In production: fit on the entity's own posted ledger history (the last 24 months), refit each close, and calibrate against
     the anomalies its controller confirmed.
-In this demo: fit on synthetic history from a seeded generator (`close/anomaly_synthetic.py`), because there is one real
+In this demo: fit on synthetic history from a seeded generator (`close/anomaly/synthetic.py`), because there is one real
     month and no confirmed anomalies. The demo's package says `synthetic` next to the scorer.
 
 ## Measurement
@@ -65,7 +65,7 @@ pooled over seeds (found/planted): the forest on all features found duplicates 1
 limit 24/24, annual charge 17/17, new vendor 28/29 and tenfold 14/18; the baseline found tenfold 18/18, annual 17/17,
 new vendor 27/29, just under the limit 21/24, weekend 5/22 and duplicates 1/16. The forest on the amount alone is not
 better than the baseline, so its win comes from the added features, not the algorithm; and it finds fewer tenfold lines
-than the baseline (14/18 against 18/18). Reproduce with `uv run --extra ml python -m finance_agents.close.anomaly_synthetic`.
+than the baseline (14/18 against 18/18). Reproduce with `uv run --extra ml python -m finance_agents.close.anomaly.synthetic`.
 `tests/test_close_anomaly.py` prints this table and asserts loose floors (more than twice the random precision, recall
 above 0.4 for the baseline and 0.6 for the forest): they catch breakage and are not a performance claim.
 

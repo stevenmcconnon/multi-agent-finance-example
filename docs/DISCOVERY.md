@@ -7,7 +7,7 @@ This document shows how the month-end close demo was scoped the way a customer e
 In production: a discovery engagement interviews the customer's own controller, staff accountants and system owners and measures their real close.
 In this demo: the process map below is a representative small-company close written for the fictional Acme US, because there is no customer; the times in it are illustrative and are labelled as such.
 
-Acme US is a small company with one bank account. The demo closes November 2026.
+Acme US is a small company with one bank account. The demo closes November 2026 by default; the other months it can close are in [CLOSE.md](CLOSE.md) section 1.
 
 ## Who is in the room
 
@@ -62,7 +62,7 @@ The scoring puts the first build where the rules are clear, the inputs are data 
 
 Each finding gets one of four treatments: propose a journal entry; timing item with no entry (an outstanding check, a deposit in transit); needs a person (a payment recorded at $1,530.00 that the bank cleared at $1,350.00, or a receipt the books cannot identify); needs an explanation (a flagged variance). A reconciliation that does not prove is a blocker, and nothing posts until a person resolves it.
 
-Two rules follow from the steps that stay human. The model never produces a number: it writes only the explanation of a variance, from retrieved evidence, with citations, and a second model checks every sentence against that evidence. The person who prepared an entry cannot approve it, and the ledger service enforces this itself.
+Two rules follow from the steps that stay human. The model never produces a number: it writes only the explanation of a variance, from retrieved evidence, with citations, and a second model role (the verifier) checks every sentence against that evidence. The person who prepared an entry cannot decide its package: the decision door refuses the preparer and any caller who is not an admin of the organization, and the ledger service refuses the preparer's post as a second defence.
 
 The demo month plants six exceptions so that each treatment is exercised: a $35.00 bank fee not in the books (entry); an outstanding check of $1,200.00 (timing); a deposit in transit of $4,500.00 (timing); the $1,530.00 against $1,350.00 transposition (person); a $2,400.00 invoice in AP but not in the ledger (entry); and a $3,600.00 twelve-month software license expensed in one month (entry: reclassify 11 of 12 months, $3,300.00, to prepaid expenses).
 
@@ -110,14 +110,24 @@ Year-end adds work on top of a month-end close. One item is built; the rest need
 - A prepaid balance whose service has ended is found by the subledger tie-out (`checks.elapsed_prepaids`) and becomes an
   ordinary adjusting entry, so the closing entry is computed after it.
 - The sequence is two approvals: the adjusting entries are approved and posted first, then a second close of the same
-  period proposes the closing entry as its own package. `close_period` is refused (`year_end_closing_required`) until
-  the closing entry is posted, and the ledger's period lock then stops anything more posting to the year.
-- No closing entry is proposed while a blocker is open or an adjusting entry is still a draft.
-- The preparer cannot approve the closing entry; the ledger refuses it as it does any entry.
+  period proposes the closing entry as its own package. Closing the period is refused (`year_end_closing_required`, by
+  the close tool and by both the in-memory and the Go ledger) until every revenue or expense account the year's posted
+  entries touched has a closing entry as its latest posting, and the ledger's period lock then stops anything more
+  posting to that period. The ledger also refuses, when a closing entry is drafted, one that touches any account but
+  revenue, expense and retained earnings (`invalid_closing_entry`). Both are rules about shape and order, not a proof
+  that balances are zero.
 
-Status: the closing step runs as a `year_end` node in `close/graph.py` between `review` and `approve`. Until that node is
-in the graph, `tests/test_close_year_end.py` skips the tests that need it, and a December close ends open at the first
-run, as designed, with no closing entry.
+  In production: the ledger holds the balances and refuses to close the year while any income or expense balance is
+  non-zero.
+  In this demo: the rule is shape and order, because the ledger holds postings but not opening balances (the period's
+  trial balance lives in the Python books), so it cannot check that a closing entry clears an account or posts the
+  right amount to retained earnings.
+- No closing entry is proposed while a blocker is open or an adjusting entry is still a draft.
+- The preparer cannot decide the closing entry's package; the decision door refuses them first and the ledger refuses their post as it does for any entry.
+
+Status: the closing step runs as a `year_end` node in `close/graph.py` between `review` and `approve`. A December close's
+first run proposes only the adjusting entries and ends open at the first approval, as designed, with no closing entry; the
+second run proposes the closing entry (`tests/test_close_year_end.py`).
 
 **Not built, and why:**
 
@@ -133,7 +143,7 @@ run, as designed, with no closing entry.
   separate year lock with its own approver.
 
 In production: the accounting system's trial balance already includes posted entries and a separate year-end lock.
-In this demo: unadjusted books plus the entries returned by the ledger, because the books are one static pinned month.
+In this demo: unadjusted books plus the entries returned by the ledger, because each month's books are static, committed or seeded.
 
 ## Handoff runbook
 

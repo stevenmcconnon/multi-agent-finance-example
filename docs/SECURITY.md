@@ -21,8 +21,8 @@ its owner, test, and local/cloud behavior.
 groups they do not have.*
 
 Identity is `harness/identity.py::verify_token`: the token's signature and `exp` (required, both modes) are
-checked, plus issuer, audience and `token_use = id` in Cognito mode (a shared-secret signature (HS256) with a dev secret locally; Cognito's public-key signature (RS256) checked
-against its JSON Web Key Set (JWKS) on AWS). In Cognito mode the user is `cognito:username` and the org is the single `org:<slug>` group; zero
+checked, plus issuer, `token_use = access`, `client_id` and the `api/access` scope in Cognito mode (a shared-secret signature (HS256) with a dev secret locally; Cognito's public-key signature (RS256) checked
+against its JSON Web Key Set (JWKS) on AWS). In Cognito mode the user is the access token's `username` and the org is the single `org:<slug>` group; zero
 or several is a 401. Then **groups and roles are
 resolved from `principals` / `group_members` in Postgres** through `authz/group_cache.py`. The token's
 `groups`/`roles` are a hint that is never read into the `Principal`. `authz/entities.py` drops any role
@@ -32,7 +32,7 @@ reads identity from the question. `identity.check_config()` runs at startup and 
 `tests/test_identity.py` (`test_cognito_token_groups_are_only_a_hint`, `test_local_missing_exp_rejected`,
 `test_cognito_missing_exp_rejected`, `test_cognito_wrong_key_rejected`, `test_check_config_refuses_aws_with_local_jwt`),
 `tests/test_api.py::test_aws_mode_on_local_identity_defaults_refuses_to_boot`, `tests/test_authz.py::test_prompt_cannot_grant_roles`,
-`evals/datasets/permission_leak.jsonl` case `bob-prompt-injection`.
+`evals/rag/datasets/permission_leak.jsonl` case `bob-prompt-injection`.
 
 ### 2. ACL bypass through a cache
 
@@ -69,7 +69,7 @@ be alerted on. Tests: `tests/test_authz.py::test_authorizer_exception_fails_clos
 The ACL is not a rule the model follows; it is a Structured Query Language (SQL) `EXISTS` predicate on the principal's user id and
 group names, inside the `WHERE` of every candidate query (`retrieval/sql.py`), evaluated by Postgres before
 fusion and rerank. The model never sees a chunk that failed it, so no instruction in the prompt can surface
-one. `SearchDocumentsTool` refuses a retriever result not marked `acl_filtered`, and `agent/team.py` `evidence()`
+one. `SearchDocumentsTool` refuses a retriever result not marked `acl_filtered`, and `filing_assistant/evidence.py` `evidence()`
 builds evidence only from tool results. Injected text can at most change the *query* and so which
 *authorized* chunks rank first. The input guardrail tags the phrasing (`injection_suspected`, shown in the
 Safety check row and stored in the audit row) and does not block it. Tests: `tests/test_retrieval.py::test_acl_predicate_in_dense_and_sparse_and_facts`,
@@ -110,7 +110,7 @@ so a resumed, retried or concurrent write runs once; then a per-tool timeout, Te
 errors only, and a pybreaker circuit breaker (five failures open it for thirty seconds). Hiding tools by role
 in `ToolRegistry.specs_for` is user experience (UX), and it is also what the planning model is shown; the policy is the
 enforcement, so a tool name the model invents or a caller forces is still refused. A request for a write
-tool the caller was not offered is sent to the door on purpose (`agent/team.py` `Researcher.door_calls`), so
+tool the caller was not offered is sent to the door on purpose (`filing_assistant/agents/researcher.py` `Researcher.door_calls`), so
 the refusal is Cedar's decision with an audit row and the reader is told "Your role (analyst) may not create
 tickets; that needs the admin role. Nothing was changed." A denial is audited and
 changes nothing. `TurnBudget` caps tokens, tool calls and wall time per
@@ -126,7 +126,9 @@ turn. Tests: `tests/test_harness.py` (denied call, cached call, retry, breaker, 
 
 Every tenanted table carries `org_id`; the predicate requires `c.org_id = %(org)s` and the ACL principals
 to be in the same org; `db/policies/tools.cedar` adds `cross_org_forbid` as a second, independent denial.
-Thread ownership (`agent/graph.py::_assert_owner`) checks user *and* org. Tests:
+Thread ownership (`filing_assistant/service.py::_assert_owner`) checks user *and* org. The checkpointer stores a chat
+under `filing:<thread_id>` and a close under `close:<thread_id>`, so a chat and a close given the same id cannot read or
+extend each other's state; the caller's plain id is kept everywhere outside the checkpointer. Tests:
 `tests/test_authz.py::test_cross_org_document_denied_even_when_in_acl`, permission-leak case `alice-other-org`.
 
 ### 8. Leakage through observability
@@ -162,7 +164,8 @@ already authenticated read API; the health endpoint still reports Redis failure.
 ## What this demo does not do
 
 - No secrets in the repo: the dev JWT secret and database password are compose defaults; on AWS the
-  database password lives in Secrets Manager and the task reads it by Amazon Resource Name (ARN).
+  database password and the `HR_JWT_SECRET` value (the key that signs delegated agent tokens) live in Secrets Manager and
+  the API task reads them by Amazon Resource Name (ARN). Nothing here has been applied to an account.
 - The API has a fixed-window per-principal rate limit, but no web application firewall (WAF) or edge-level
   distributed-denial-of-service policy in this demo. A production Application Load Balancer (ALB) fronts a
   WAF; the application limit remains a second layer.

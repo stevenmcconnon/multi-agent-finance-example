@@ -14,7 +14,7 @@ pgvector, master password in Secrets Manager), `cache` (ElastiCache Valkey), `id
 groups, demo users, Proof Key for Code Exchange (PKCE) client), `policy` (Verified Permissions store, schema and the policies from
 `db/policies`), `guardrails` (Bedrock content and prompt-attack filters, personal-data anonymization, and a
 denied investment-advice topic), `compute` (Amazon Elastic Container Service (ECS) cluster, Application Load Balancer (ALB), task definitions and services for `api`, `ingest-worker`,
-`temporal`, `phoenix`, autoscaling on processor load, an Amazon Web Services (AWS) Distro for OpenTelemetry (ADOT) sidecar), `web` (S3 bucket behind CloudFront for the
+`temporal`, `phoenix`, processor-load autoscaling pinned to one `api` task until a shared durable ledger exists, an Amazon Web Services (AWS) Distro for OpenTelemetry (ADOT) sidecar), `web` (S3 bucket behind CloudFront for the
 single-page application (SPA)), `observability` (ADOT log group, optional Managed Grafana), `schedule` (EventBridge Scheduler
 running the ingest command-line interface (CLI) as an ECS task, daily, for the newest filing per form per ticker). `envs/dev` wires them. `infra/otel` holds the collector config.
 The Terraform passes `fmt` and `validate` in continuous integration (CI) and has not been applied; the Bedrock, Bedrock Guardrails, Cognito and Temporal-worker
@@ -79,11 +79,12 @@ powers fail immediately instead of pinning the process on a large integer.
 
 ### L5 Artificial Intelligence (AI) Harness (`harness/`, `authz/` and `guardrails/`)
 
-`identity.py` turns a JSON Web Token (JWT) into a `Principal`: signature, `exp` (required) and, for Cognito, issuer, audience
-and `token_use` are verified; the user is `cognito:username` and the org the one `org:<slug>` group (locally
-`sub` and `org`). Groups and roles are then *resolved from the database*; the token's claims are a hint that
+`identity.py` turns a JSON Web Token (JWT) into a `Principal`: signature, `exp` (required) and, for Cognito, issuer,
+`token_use` = `access`, `client_id` and the `api/access` scope are verified (the API takes the Open Authorization (OAuth) access token, not the
+identity token); the user is `username` and the org the one `org:<slug>` entry in `cognito:groups` (locally
+`sub` and `org`). Cognito signing keys are cached for one hour, with one rate-limited refetch on an unknown key id. Groups and roles are then *resolved from the database*; the token's claims are a hint that
 never wins. `check_config()` refuses to boot `HR_MODE=aws` on local JWT settings. `registry.py` lists
-tools with their `ToolSpec` (JavaScript Object Notation (JSON) schema, risk level `read | write | money` (`money` is reserved; no tool uses it), required roles, timeout,
+tools with their `ToolSpec` (JavaScript Object Notation (JSON) schema, risk level `read | write | money` (`money` needs approval plus the tool's own deterministic validation, no second model; only the close's `post_journal_entry` uses it), required roles, timeout,
 idempotency). `runner.run_tool` is the one door for a tool call from the agent or Model Context Protocol (MCP) server: Cedar
 `tool:<name>` on the caller's Org; then the risk gate (a `write` tool returns `approval_required`
 unless the caller passes `approved=True`, which only the graph does, after a human approved); then an
@@ -108,11 +109,11 @@ before the graph or audit sees them. `output.py` redacts the final answer and fl
 the managed-guardrail adapter used in cloud mode. The complete control/test map and deliberate local
 limitations are in [GUARDRAILS.md](GUARDRAILS.md).
 
-### L6 Orchestration (`agent/graph.py`, `agent/team.py`)
+### L6 Orchestration (`filing_assistant/graph.py`, `filing_assistant/agents/`)
 
 One LangGraph `StateGraph` per turn is the **Supervisor**: deterministic routing between the agents of the
 team pinned in [CONTRACTS.md](CONTRACTS.md) "The agent team". Each node is a thin call into the agent class in
-`team.py` that owns the work, and the `status` event carries `{node, agent, kind, message}`:
+`filing_assistant/agents/` that owns the work, and the `status` event carries `{node, agent, kind, message}`:
 
 | Node | Agent | Kind |
 |---|---|---|
@@ -140,11 +141,16 @@ own evidence line. A request for a write tool the caller was not offered is stil
 refusal is Cedar's audited decision, not a hidden menu. Before a write call on the caller's menu runs,
 `Approver.ask` parks the thread with `interrupt()` inside `act` itself (there is no
 separate `hitl` node) until `approve()` resumes it with a `Command`; the node re-runs with the decision. The model's evidence is built only from what those calls
-returned; with none, the model is not called and the turn abstains. A draft the second model finds
+returned; with none, the model is not called and the turn abstains. A draft the verifier model (the `verify` role) finds
 ungrounded is regenerated once with the unsupported claims named, then abstained; unreadable verifier output
 is a failed verification, never an allow. Every `Answer` carries a `reason` and a sentence a person can read for it. The checkpointer is
 `AsyncPostgresSaver` (tables created on startup) or an injected `MemorySaver`; `replay` lists a thread's
-checkpoints; `_assert_owner` keeps a thread with the principal who started it.
+checkpoints; `_assert_owner` (`filing_assistant/service.py`) keeps a thread with the principal who started it.
+`graph.py` holds only the state, the topology and the nodes; the public entry points and thread ownership are in
+`service.py`, `configure`, `startup` and `shutdown` in `wiring.py`, the evidence in `evidence.py` and the citation
+numbering in `citations.py`. The checkpointer is handed `filing:<thread_id>` (the close graph uses `close:<thread_id>`
+on the same Postgres saver), so a chat and a close with the same id cannot touch each other's state; the API, the
+ownership check, the audit rows and the replay keep the plain id.
 
 **Two orchestrators, two grains.** LangGraph orchestrates a turn: seconds long, a checkpoint per node,
 replayable, resumable after a human decision. Temporal orchestrates ingestion: minutes to hours per batch,
@@ -162,7 +168,7 @@ what* or *what runs*.
 ### L7 Experience (`apps/web`, `api/`, `mcp_server/`)
 
 `api/` and `mcp_server/` are the two entry points; both call into L5 (identity, guardrails, `run_tool`) and neither holds a rule of its own.
-`api/app.py` is FastAPI: bearer auth on every route but `/healthz`, `/metrics`, `/config` (which models and auth mode are running, so the web app can say so) and the local-only
+`api/app.py` only creates the FastAPI app (lifespan, CORS, tracing, router includes); the routes are in `api/routes/` (`system`, `chat`, `documents`, `close`) and the bearer-token dependency is `api/dependencies.py`. Bearer auth applies to every route but `/healthz`, `/metrics`, `/config` (which models and auth mode are running, so the web app can say so) and the local-only
 `/auth/dev-token`; `/healthz` answers 503 when Postgres or Redis is down, and at startup `check_config()` and
 (in `aws` mode) the Postgres checkpointer fail fast, while in local mode the process stays up degraded.
 `/chat` and `/chat/{thread_id}/approve` are rate-limited per principal and stream `TurnEvent`s as

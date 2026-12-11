@@ -6,10 +6,10 @@ goes, and it lets the owner narrate the system by clicking through it.
 
 ## 1. Token -> Principal
 
-`services/finance_agents/api/app.py` `current_principal` reads the `Authorization: Bearer` header (a JSON Web Token (JWT)) and calls
+`services/finance_agents/api/dependencies.py` `current_principal` reads the `Authorization: Bearer` header (a JSON Web Token (JWT)) and calls
 `services/finance_agents/harness/identity.py` `verify_token`. `decode_claims` verifies the signature, `exp` (required) and,
-for Cognito, issuer, audience and `token_use` (a shared-secret signature (HS256) with a dev secret locally; a public-key signature (RS256) checked against the JSON Web Key Set (JWKS) on Amazon Web Services (AWS));
-`identity_from_claims` takes `cognito:username` and the `org:<slug>` group there, `sub` and `org` locally. Then the important
+for Cognito, issuer, `token_use`, `client_id` and scope (a shared-secret signature (HS256) with a dev secret locally; a public-key signature (RS256) checked against the JSON Web Key Set (JWKS) on Amazon Web Services (AWS));
+`identity_from_claims` takes the access token's `username` and the `org:<slug>` entry of `cognito:groups` there, `sub` and `org` locally. Then the important
 line: groups and roles come from `GroupCache.get(org_id, sub)`, which resolves from `principals` and
 `group_members` in Postgres (`authz/group_cache.py` `resolve_from_db`), cached in Redis for 300 seconds. The
 token's own `groups` claim is never copied into the `Principal`. A failed resolution raises `InvalidToken`
@@ -20,7 +20,7 @@ harness.identity". Nothing else constructs one in production code.
 
 ## 2. Input guardrail
 
-`api/app.py` `chat` applies the per-principal Redis rate limit, answers 403 if the thread belongs to another
+`api/routes/chat.py` `chat` applies the per-principal Redis rate limit, answers 403 if the thread belongs to another
 principal, then calls `guardrails/input.py` `check_input` before the graph sees the question. Over-length text, control characters,
 or a question that becomes empty after redaction returns 422. Recognized e-mail, United States phone,
 Social Security and payment-card shapes become `[redacted-<kind>]`; recognized prompt-injection phrases are
@@ -38,7 +38,7 @@ verified Principal, Cedar and the database predicate still own authorization. Fu
 
 Two places ask Cedar, both through the `Authorizer` port (`interfaces.py`):
 
-- `agent/graph.py` `policy` node, through `agent/team.py` `Guard.decide`: `decide(principal, "answer", "Org::<org>")`. The org-wide question "may
+- `filing_assistant/graph.py` `policy` node, through `filing_assistant/agents/guard.py` `Guard.decide`: `decide(principal, "answer", "Org::<org>")`. The org-wide question "may
   this principal be answered at all" (`db/policies/documents.cedar` `org_read`).
 - `harness/runner.py` `run_tool`: `decide(principal, "tool:<name>", "Org::<org>")` before every tool call
   (`db/policies/tools.cedar`: read tools need analyst or admin; write tools need admin;
@@ -94,7 +94,7 @@ was returned.
 `harness/tools/search_documents.py` `SearchDocumentsTool.run` wraps the retriever; it returns
 `retrieval_not_acl_filtered` if a retriever ever came back unmarked. In the graph, `plan` asks the model to
 choose tools from `registry.specs_for(principal)` (`gateway.plan`, Bedrock Converse native tool use; the offline
-stub's `plan_heuristic` is deterministic) and `act` (`agent/team.py` `Researcher.research`) runs each choice.
+stub's `plan_heuristic` is deterministic) and `act` (`filing_assistant/agents/researcher.py` `Researcher.research`) runs each choice.
 `harness/runner.py` `run_tool` is what the Researcher calls: Cedar (stop 3); the risk gate (a write tool
 returns `approval_required` unless `approved=True`); the idempotency reservation (`INSERT ... ON CONFLICT DO NOTHING RETURNING`); then the call
 inside `asyncio.timeout`, Tenacity (three attempts on `TransientError`, `TimeoutError`, `ConnectionError`) and a
@@ -114,8 +114,8 @@ Desktop call lands in the same `run_tool`, so a write tool answers `approval_req
 
 ## 8. Generate
 
-`agent/graph.py` `act` stores the tools' chunks and facts in state (a lookup the model planned
-nothing for still gets one `search_documents`); `agent/team.py` `evidence()` builds the
+`filing_assistant/graph.py` `act` stores the tools' chunks and facts in state (a lookup the model planned
+nothing for still gets one `search_documents`); `filing_assistant/evidence.py` `evidence()` builds the
 numbered evidence list from `state["facts"]` and `state["chunks"]`, facts first, and nothing else. `generate`
 calls `Writer.draft`, which sends `Writer.SYSTEM` ("answer using ONLY the numbered evidence, cite every
 sentence with its evidence index, else reply exactly with the abstain text") and the evidence to
@@ -125,7 +125,7 @@ deterministic answer from the evidence lines.
 
 ## 9. Verify
 
-`verify` node (`agent/team.py` `Judge.verify`): `ModelRole.verify` (Claude Haiku 5.5 on Bedrock) receives `ANSWER` and `EVIDENCE` and
+`verify` node (`filing_assistant/agents/judge.py` `Judge.verify`): `ModelRole.verify` (Claude Haiku 5.5 on Bedrock) receives `ANSWER` and `EVIDENCE` and
 returns `{grounded, confidence, unsupported_claims}` as JavaScript Object Notation (JSON), parsed by `extract_json` into a
 `Verification`. An unparsable verifier is a failed verification. `after_verify`: grounded -> `answer`;
 otherwise regenerate once with the unsupported claims named in the system prompt, then `abstain`.
@@ -140,15 +140,15 @@ citations, model, latency, reason. `abstain` writes the same row with its reason
 it (`ABSTAIN_MESSAGES`). At the API boundary `_guard_output` runs
 `guardrails/output.py` `check_output`, redacts personal data, flags prose with zero citations, optionally
 applies the managed Bedrock Guardrail, emits `guardrail {stage:"output", redactions, uncited}`, and then
-leaves `answer` as the final event. `api/app.py` `_sse` streams the sequence.
+leaves `answer` as the final event. `api/routes/chat.py` `_sse` streams the sequence.
 
 ## 11. Checkpoint, replay, human in the loop (HITL)
 
 Every node's return is a checkpoint written by the LangGraph saver: `AsyncPostgresSaver` on the control
-database (`graph.startup`), `MemorySaver` in tests. `replay` lists a thread's checkpoints oldest first with
-a state summary; `_assert_owner` checks the thread's stored principal against the caller before `run_turn`,
+database (`filing_assistant/wiring.py` `startup`), `MemorySaver` in tests. `replay` lists a thread's checkpoints oldest first with
+a state summary; `filing_assistant/service.py` `_assert_owner` checks the thread's stored principal against the caller before `run_turn`,
 `stream_turn`, `approve` and `replay`. For a write tool that was on the caller's menu at plan time, the
-Researcher calls `Approver.ask` (`agent/team.py`), whose `interrupt()` parks the thread (it runs inside
+Researcher calls `Approver.ask` (`filing_assistant/agents/approver.py`), whose `interrupt()` parks the thread (it runs inside
 `act`, not as a graph node); `approve()` resumes it with `Command(resume=...)`. The node re-runs with the
 decision: denied -> audited, nothing changes (reason `action_denied`); approved ->
 `run_tool(..., approved=True)` with an idempotency key from
@@ -163,6 +163,6 @@ resume cannot run it twice and a second ticket with different arguments still ru
 | Add a tool | `harness/tools/<name>.py`, register in `tools/__init__.py`, add `tool:<name>` to `db/policies/schema.cedarschema` and `tools.cedar` | `tests/test_harness.py`, `tests/test_authz.py` |
 | Change ranking | `retrieval/hybrid.py` (fusion) or `retrieval/rerank.py` | `tests/test_retrieval.py` |
 | Change a query | `retrieval/sql.py` only | `tests/test_architecture.py` guards the predicate |
-| Add a graph node | `agent/graph.py` `_graph()`, the agent in `agent/team.py`, the node table in `ARCHITECTURE.md` | `tests/test_agent.py` |
+| Add a graph node | `filing_assistant/graph.py` `_graph()`, the agent in `filing_assistant/agents/<name>.py`, the node table in `ARCHITECTURE.md` | `tests/test_agent.py` |
 | Add a source system | `ingest/<source>.py` + an `acl.py` mapping; `writer.py` is source-agnostic | `tests/test_ingest.py` |
-| Change turn-boundary safety | `guardrails/` and `api/app.py`; update `GUARDRAILS.md` | `tests/test_guardrails.py`, `tests/test_api.py` |
+| Change turn-boundary safety | `guardrails/` and `api/routes/chat.py`; update `GUARDRAILS.md` | `tests/test_guardrails.py`, `tests/test_api.py` |

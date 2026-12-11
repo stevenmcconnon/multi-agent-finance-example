@@ -4,7 +4,7 @@ Status: accepted · 2026-12
 
 ## Context
 
-The month-end close (`close/graph.py`) reconciles, drafts and reviews entries, then stops at an approval
+The month-end close (`close/graph.py`, `close/service.py`) reconciles, drafts and reviews entries, then stops at an approval
 interrupt until a controller decides. Real approvals take hours or days. During that wait, nobody may be
 answering, a worker may restart, the approver's role may change, and a person has to be told. The graph
 answers none of those questions: it is a function of its state, run in one process.
@@ -14,17 +14,18 @@ answers none of those questions: it is a function of its state, run in one proce
 Temporal owns the calendar; LangGraph owns the thinking. `MonthEndCloseWorkflow` (`close/workflow.py`) runs
 three activities and holds no logic about accounting:
 
-- `prepare` calls `graph.start_close` and returns at the interrupt (or at a terminal `blocked`, `failed`, `closed`).
+- `prepare` calls `service.start_close` and returns at the interrupt (or at a terminal `blocked`, `failed`, `closed`).
 - The workflow waits for an `approve` signal with a timeout (default three days). On timeout it runs `escalate`
   and keeps waiting; after a bounded number of escalations (default two) it finishes `expired`.
-- `decide` calls `graph.decide` as the approver. The workflow history holds user and organization ids only; each
+- `decide` calls `service.decide` as the approver. The workflow history holds user and organization ids only; each
   activity rebuilds the `Principal` when it runs, so a role revoked during the wait is refused at approval time and
   the approval stays pending for someone else. A `status` query reports the stage.
 
 The workflow id is `close-{org}-{entity}-{period}` and doubles as the graph thread id, so Temporal refuses a second
 start for the same period. Retries are safe because entry ids are content hashes and the ledger returns an
-already posted entry unchanged. The approver still cannot be the preparer: that rule stays in the ledger, and the
-workflow surfaces its refusal as a finished run with status `open`.
+already posted entry unchanged. The approver still cannot be the preparer, and must be an admin of the organization: `service.decide` refuses both
+before the graph resumes (ADR 0018) and the ledger refuses the preparer's post again. The refusal does not consume the
+approval, so the workflow records the stage `approval_refused` and keeps waiting for a permitted approver.
 
     In production: Temporal on Fargate or Temporal Cloud, principals from the identity provider, and the graph
     checkpointed in Postgres (`AsyncPostgresSaver`) so any worker can run `decide` days after `prepare`.

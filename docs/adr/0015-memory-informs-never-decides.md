@@ -14,7 +14,7 @@ second person approves before anything posts. Memory must help with the first pr
 
 The close keeps a small, keyed, organization-scoped memory of what controllers decided, and shows it as evidence and
 labels. It never changes which entries are proposed, their amounts, a finding's treatment or level, or whether approval is
-required (`close/memory.py`, `close/feedback.py` `record_decision`).
+required (`close/memory/`, `close/feedback.py` `record_decision`).
 
 - **What is remembered**, per organization and entity, never across organizations: a rejection with the controller's note
   (redacted) and the entry's pattern (kind, accounts, vendor or memo words, amount band); each entry approved and posted,
@@ -23,8 +23,8 @@ required (`close/memory.py`, `close/feedback.py` `record_decision`).
   as a note and labelled "a note, not a rule": a note may be a mistake, and a person promotes rules, as a rejection becomes
   an evaluation case only when a person promotes it ([CLOSE.md](../CLOSE.md) section 8).
 - **Written only from a controller's decision.** The writer takes the approver principal and refuses the preparer and
-  anyone without the role that Cedar lets post (`write_tools_admin`). No tool exposes memory to a model, and `team.py`
-  only calls the read functions. Every row carries who decided, when, the thread id and `CLOSE_AGENT_VERSION`.
+  anyone without the role that Cedar lets post (`write_tools_admin`). No tool exposes memory to a model, and the close agents (`close/agents/`)
+  only call the read functions. Every row carries who decided, when, the thread id and `CLOSE_AGENT_VERSION`.
 - **Read by key, deterministically.** Organization, entity, namespace, then a key prefix (kind, vendor words, accounts),
   from strictly earlier periods only, so a close never cites itself and a re-run of a month is unchanged. The package shows
   "From earlier closes" (`from_earlier_closes`) beside the entry or the variance: dates, who decided, the note, and

@@ -1,3 +1,5 @@
+> File paths in this record predate the 2026-12-10 restructure: `close/team.py` is now `close/agents/*.py` and `close/presentation.py`; the `close/graph.py` entry points are in `close/service.py`, `wiring.py` and `reporting.py`; `api/app.py` routes are in `api/routes/`; `agent/` is `filing_assistant/`; `evals/suites/` and `evals/*.py` moved under `evals/close/` and `evals/rag/`. A later restructure moved more: `filing_assistant/team.py` is now `filing_assistant/agents/*.py` and `filing_assistant/evidence.py`, and the filing assistant's entry points, wiring and citation numbering are in `filing_assistant/service.py`, `wiring.py` and `citations.py`; `close/anomaly.py` and `close/memory.py` are the packages `close/anomaly/` and `close/memory/`; the tool input and output models moved from `close/tools.py` to `close/tool_contracts.py` and `close/tool_support.py`.
+
 # Ponytail audit 2026-12-10 (month-end close slice)
 
 Scope: everything added on the `month-end-close` branch. `services/finance_agents/close/`, `a2a/`,

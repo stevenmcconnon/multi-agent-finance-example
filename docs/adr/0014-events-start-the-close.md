@@ -15,7 +15,7 @@ had no need for it. Here the producer and the long-running work belong to differ
 ## Decision
 
 An SQS queue sits in front, Temporal stays behind. The queue absorbs bursts and gives the producer one cheap, durable
-call (`events/envelope.py` `publish`). Temporal (or, in the demo, `graph.start_close`) owns the long-running state.
+call (`events/envelope.py` `publish`). Temporal (or, in the demo, `service.start_close`) owns the long-running state.
 `events/worker.py` is the only consumer.
 
 - **The event** (`BooksReady`, schema version 1) holds ids only: event id, type, version, organization id, entity,
@@ -70,7 +70,7 @@ Infrastructure: `infra/terraform/modules/queue`, with alarms on DLQ depth above 
     refuses a second start itself), the processed-event ledger is a conditional write in a table with a lifetime
     longer than the queue's retention, the principal comes from the identity provider, and the queue depth and age
     come from CloudWatch.
-    In this demo: `MemoryQueue` with a fake clock, `graph.start_close` called in process, a dict for the ledger,
+    In this demo: `MemoryQueue` with a fake clock, `service.start_close` called in process, a dict for the ledger,
     the seeded identities, and gauges set by the worker, because the demo must run with no AWS account, no Temporal
     server and no database. Only the AWS client calls of `SqsQueue` are tested, against a stubbed client; it has not
     been run against SQS, and the Terraform has been validated, never applied.

@@ -32,7 +32,7 @@ contact e-mail) and keeps under ten requests per second.
 
 ## Consequences
 
-- Eval datasets carry no gold answers (`evals/datasets/qa.jsonl`); the suites assert citations of the
+- Eval datasets carry no gold answers (`evals/rag/datasets/qa.jsonl`); the suites assert citations of the
   right form from readable documents, and the graded evals use faithfulness and relevancy, not exact text.
 - The ACL mapping is the demo's; nothing in retrieval or policy depends on it, so swapping the connector
   changes `ingest/`, not `retrieval/` or `authz/`.

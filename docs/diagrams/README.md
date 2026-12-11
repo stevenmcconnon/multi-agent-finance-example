@@ -30,5 +30,5 @@ keep it in step with the README's "System design at a glance" list and the layer
 
 `multi-agent-rag-architecture.svg` is the portfolio-level system view. It must keep three visual classes
 distinct: teal for deterministic controls, purple for model reasoning, and amber for a human decision. Its
-agent names and sequence must match `services/finance_agents/agent/graph.py` (`_graph()`) and `agent/team.py`; when a node or edge changes there, change the diagram in the same commit. Its
+agent names and sequence must match `services/finance_agents/filing_assistant/graph.py` (`_graph()`) and `filing_assistant/agents/`; when a node or edge changes there, change the diagram in the same commit. Its
 control plane must stay aligned with `docs/GUARDRAILS.md`.

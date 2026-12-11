@@ -170,9 +170,19 @@ instead of the card. Every one is a setting or a named shortcut, not a rewrite.
 Say: "A close package is prepared by a team of agents; the person who approves it is a different person, and
 every figure on the screen opens the record it was computed from."
 
-1. Sign in as alice (analyst) and open **Close**. Run the close for `acme-us`, period `2026-11`. A summary strip
-   shows the period, the status in words ("Waiting for another approver") and four counts that jump to their
-   section: entries to approve, needs a person, blocks the close, timing items.
+1. Sign in as alice (analyst) and open **Close**. Choose the entity `acme-us` and a month from the **Period**
+   dropdown; each month's one-line note shows under it. Suggested order, each a different story:
+   - **August 2026**, a clean month: nothing to post. Run the close, and the one button reads "Confirm close with no
+     entries".
+   - **November 2026**, the full month (the default): three entries, two timing items and one item for a person.
+     The rest of this walkthrough uses it.
+   - **December 2026**, the fiscal year-end: the first run posts the adjusting entries and stays open; run the close
+     for December again, and the second run proposes the closing entry that closes the year.
+   - **Generate another month...**: pick any month from 2025-01 to 2027-12. Its books are synthetic, made from a fixed
+     seed, so the same month always gives the same books; the summary strip says "Synthetic books".
+   Run the close. A summary strip shows the period, the status in words ("Waiting for another approver") and four
+   counts that jump to their section: entries to approve, needs a person, blocks the close, timing items. Hover over
+   or tab to any label or button for a one-sentence hint in plain words; a disabled button says why it is disabled.
 2. The sticky bar at the bottom says alice prepared the entries, so she cannot decide. Click a dotted figure to
    open its source record in the side panel. Balances read as debit (Dr) or credit (Cr).
 3. Switch the persona to carol (operations admin) in the header. The same thread loads for her. Press `j` to open an
@@ -181,7 +191,22 @@ every figure on the screen opens the record it was computed from."
 4. Choose "Submit decision". A banner states the result ("Closed — 3 of 3 entries posted" or "Still open — 1 entry
    refused: ..."), with each entry's outcome in plain words (the ledger code in small text), the items carried
    forward, what to do next and the balances after posting. "Run details" at the bottom holds the agent version
-   and trace id.
+   and trace id. The decision must cover every entry: approve or reject each one (a rejection needs a note), or the
+   server refuses it as `invalid_decision` and the close keeps waiting. A package with no entries shows one button,
+   "Confirm close with no entries". On the command line, `--approve none` or a list of ids needs `--reject <id>=<note>`
+   for every other entry.
 
-Proves: separation of duties is visible before the click and enforced by the ledger after it; the model writes no
+The same months run on the command line, offline, with `--period` and a `periods` command:
+
+```
+uv run python -m finance_agents.close periods                 # the committed months and the generated range
+uv run python -m finance_agents.close run --period 2026-08    # a clean month
+uv run python -m finance_agents.close run --period 2026-12    # year-end: the command runs the second run itself
+uv run python -m finance_agents.close run --period 2025-03    # a generated month, labelled synthetic
+```
+
+December's first approval posts the adjusting entries; the command then says so and runs a second close that proposes
+the closing entry, and prints both packages.
+
+Proves: separation of duties is visible before the click and enforced after it, by the decision door (which refuses the preparer and non-admins) and again by the ledger; the model writes no
 number the controller sees. The screen runs in the local stack (`make up`), so it needs the same Postgres as chat.

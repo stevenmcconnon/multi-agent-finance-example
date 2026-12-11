@@ -43,7 +43,7 @@
 <rect x="320" y="420" width="240" height="80" rx="8" fill="#1d4ed8"/>
 <text x="332" y="441" font-size="14" font-weight="600" fill="#fff">api service</text>
 <text x="332" y="459" font-size="11.5" fill="#fff" opacity="0.92">FastAPI + LangGraph + guardrails</text>
-<text x="332" y="474" font-size="11.5" fill="#fff" opacity="0.92">autoscaled on CPU</text>
+<text x="332" y="474" font-size="11.5" fill="#fff" opacity="0.92">CPU autoscaling, pinned to 1 task</text>
 <text x="332" y="489" font-size="11.5" fill="#fff" opacity="0.92">sidecar: ADOT collector → CloudWatch</text>
 <rect x="320" y="540" width="240" height="80" rx="8" fill="#0f766e"/>
 <text x="332" y="561" font-size="14" font-weight="600" fill="#fff">ingest-worker service</text>

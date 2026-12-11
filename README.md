@@ -69,6 +69,30 @@ AI agent cannot execute a write by itself.
 
 See [the complete demo script](docs/DEMO.md) for the prompts, screenshots, and narration.
 
+## Filing assistant and close assistant
+
+The repository holds two assistants on one harness. Read this table first so the folder names make sense.
+
+| Filing assistant | Close assistant |
+|---|---|
+| **Does:** answers a question about United States Securities and Exchange Commission (SEC) filings, with citations, from documents the signed-in person may read; abstains otherwise. | **Does:** closes one entity's books for one month: reconciles, drafts adjusting journal entries, explains what moved, and waits for a second person to decide. |
+| **Code:** `services/finance_agents/filing_assistant/` (graph and agents); the web chat, replay and documents pages; routes `/chat`, `/threads` and `/documents`. | **Code:** `services/finance_agents/close/` (books, checks, tool contracts, tools, `agents/`, graph, service, reporting, ledger); web page `/close`; routes `/close`. |
+| **Model use:** the Planner, Writer and Judge call the model. | **Model use:** only the Analyst calls the model, to write the reason an account moved; every figure is computed by code. |
+| **Human step:** the Approver approves or denies a write tool such as `create_ticket`. | **Human step:** a different admin of the same organization decides the entries; that is its own permission (decision record 0018 in `docs/adr/`). |
+
+They share:
+
+- the tool door, `harness/runner.py` `run_tool` (policy check, approval gate, idempotency, audit row);
+- authorization (`authz/`, Cedar policies in `db/policies/`) and identity (`harness/identity.py`);
+- the model gateway (`gateway/`), which routes each task to a model tier or refuses it;
+- observability (`observability/`: OpenTelemetry traces with private payloads, metrics, usage rows);
+- the guardrails (`guardrails/`: input checks and redaction) and the Analyst's reuse of the filing assistant's `Writer`,
+  `Judge` and citation mapping.
+
+They do not share: the graph, its state and its checkpoint; the data (filings in Postgres against pinned demo books);
+how a number is produced (the fact store and calculator tool against `close/checks.py`); the approval rule (the person
+who asks approves their own filing-assistant ticket, but never decides their own close package); or the ledger, which only the close uses.
+
 ## Month-end close
 
 A second slice applies the same harness to an accounting close. A LangGraph team reconciles one entity's bank
@@ -77,24 +101,27 @@ anything posts. Two rules hold: the model never produces a number, and the prepa
 
 ```
 make close-demo      # runs offline: alice prepares, carol approves, the period closes
+uv run python -m finance_agents.close periods                # the months there are books for
+uv run python -m finance_agents.close run --period 2026-12   # another month; December runs twice for year-end
 ```
 
 | Piece | Where |
 |---|---|
-| Deterministic checks, tools, team and graph (Python) | `services/finance_agents/close/` |
-| Ledger service that enforces separation of duties (Go) | `services/ledger-go/` |
+| Deterministic checks, tools, agents, graph and service (Python) | `services/finance_agents/close/` |
+| Ledger service that enforces separation of duties and the year-end closing rule (Go) | `services/ledger-go/` |
 | Reconciliation engine held to the Python answer (Rust) | `services/recon-rs/` |
 | Multi-day approval wait and escalation (Temporal) | `services/finance_agents/close/workflow.py` |
 | Open Authorization (OAuth) 2.1 tool server, agent-to-agent endpoint, LangChain adapter | `mcp_server/http.py`, `a2a/`, `harness/langchain_tools.py` |
-| Scenario months with answer keys, adversarial and permission cases, and a regression gate | `evals/`, `make eval-gate` |
-| Controller's approval screen | `apps/web/src/pages/ClosePage.tsx` |
+| Scenario months with answer keys, adversarial and permission cases, and a regression gate | `evals/close/`, `evals/gate.py`, `make eval-gate` |
+| Five committed demo months (August to December 2026, one entity) and synthetic months from 2025-01 to 2027-12 made on demand from a fixed seed, so the same month always gives the same books | `close/demo_months.py`, `close/generated_months.py`, `close/demo_data.py` |
+| Controller's approval screen: entity and month dropdowns, plain-words hints on every control | `apps/web/src/pages/ClosePage.tsx`, `apps/web/src/components/close/`, `apps/web/src/lib/hints.ts` |
 | Tracing, close metrics, model usage per organization | `services/finance_agents/observability/` |
 | Pinned tool contracts, model routing table | `mcp_server/lock.py`, `gateway/routes.py` |
-| Anomaly ranking model, callable as a tool (ranks attention, never produces a number) | `services/finance_agents/close/anomaly.py` |
+| Anomaly ranking model, callable as a tool (ranks attention, never produces a number) | `services/finance_agents/close/anomaly/` |
 | Policy search through the hybrid, access-controlled retrieval; year-end closing entry as a second approval | `close/policies.py`, `close/year_end.py` |
-| Memory of the controller's earlier decisions (informs, never decides) | `close/memory.py` |
+| Memory of the controller's earlier decisions (informs, never decides) | `close/memory/` |
 | Event-driven start with a dead-letter queue and redrive (`make events-demo`) | `services/finance_agents/events/` |
-| Versions released as cohorts, replay of logged runs (`make replay`, `make cohort-report`) | `close/versions.py`, `evals/replay.py` |
+| Versions released as cohorts, replay of logged runs (`make replay`, `make cohort-report`) | `close/versions.py`, `evals/close/replay.py` |
 | LangGraph Studio (`make studio`) and opt-in LangSmith tracing | `langgraph.json`, `observability/` |
 
 Start with the [month-end close tour](docs/CLOSE.md).
@@ -159,7 +186,7 @@ adapter choices, read the [architecture guide](docs/ARCHITECTURE.md).
 | Path | What it contains |
 |---|---|
 | [`apps/web/`](apps/web/) | React user interface: sign-in personas, chat, approval cards, documents, and replay |
-| [`services/finance_agents/agent/`](services/finance_agents/agent/) | Supervisor graph, agent roles, state, checkpoints, and approval interrupts |
+| [`services/finance_agents/filing_assistant/`](services/finance_agents/filing_assistant/) | Supervisor graph, agent roles, state, checkpoints, and approval interrupts |
 | [`services/finance_agents/harness/`](services/finance_agents/harness/) | Identity, tool registry, guarded tool runner, budgets, retries, and idempotency |
 | [`services/finance_agents/guardrails/`](services/finance_agents/guardrails/) | Input/output checks, personal-data redaction, per-user rate limiting, and Bedrock Guardrails |
 | [`services/finance_agents/retrieval/`](services/finance_agents/retrieval/) | Permission-filtered semantic, keyword, and structured-fact retrieval |
@@ -169,7 +196,7 @@ adapter choices, read the [architecture guide](docs/ARCHITECTURE.md).
 | [`services/finance_agents/api/`](services/finance_agents/api/) | FastAPI routes and server-sent event streaming |
 | [`services/finance_agents/mcp_server/`](services/finance_agents/mcp_server/) | The same guarded tools exposed through the Model Context Protocol |
 | [`db/`](db/) | Postgres schema, seed data, document permissions, and Cedar policies |
-| [`evals/`](evals/) | Permission-leak, citation-quality, and optional model-quality evaluations |
+| [`evals/`](evals/) | `rag/`: permission-leak, citation-quality and optional model-quality evaluations; `close/`: close scenarios, permissions, replay and cohorts; `gate.py`: the regression gate |
 | [`tests/`](tests/) | Unit, integration, and architecture tests across the system |
 | [`infra/`](infra/) | Docker support, observability configuration, and Terraform modules |
 | [`docs/`](docs/) | Architecture, security, demo, decisions, diagrams, and dated review records |
