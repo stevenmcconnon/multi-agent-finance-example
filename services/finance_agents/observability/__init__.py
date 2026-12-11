@@ -1,4 +1,4 @@
-"""L1/L6 observability: OTel traces (collector + Phoenix), psycopg/FastAPI instrumentation, Prometheus."""
+"""L1/L6 observability: OTel traces (collector + Phoenix), FastAPI/LangGraph instrumentation, Prometheus."""
 
 from __future__ import annotations
 

@@ -1,0 +1,8 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "chat": "finance_agents.studio:chat_graph",
+    "close": "finance_agents.studio:close_graph"
+  },
+  "python_version": "3.11"
+}

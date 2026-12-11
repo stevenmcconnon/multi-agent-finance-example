@@ -8,7 +8,25 @@ The L3 Models layer: the only place the answer-writing models are spoken to.
 |---|---|
 | `__init__.py` | `get_gateway()`, chosen by `HR_MODEL_BACKEND` (`fake` or `bedrock`); re-exports `FakeGateway`, `format_evidence`. |
 | `bedrock.py` | `BedrockGateway`: Bedrock Converse `complete`, `understand`, and `plan` using native tool use; attaches the configured Bedrock Guardrail to every call. |
+| `routes.py` | `ROUTES`: the one table from a task kind to a model tier, with the reason on each row; `model_for(task)` resolves it against settings at call time and raises `UnroutedTask` for an unknown task or one no model may answer. |
 | `fake.py` | `FakeGateway`, the offline stub (it reports itself as `offline-stub`): deterministic; understands and plans with rules and builds answers only from the evidence in the prompt. |
+
+## Model routing
+
+Every gateway method names a task kind and `routes.model_for` returns the model id; nothing else picks one. The `complete` method uses its role (`generate`, `verify`, `understand`) as the task kind.
+
+| Task kind | Tier (setting) | Why |
+|---|---|---|
+| `understand` | small (`BEDROCK_VERIFIER_MODEL`) | Classifying a question into intent, entities and concepts is short and structured. |
+| `verify` | small (`BEDROCK_VERIFIER_MODEL`) | Checking a draft against its evidence is a narrow yes/no with a short JSON reply. |
+| `plan` | large (`BEDROCK_GENERATION_MODEL`) | Choosing tools needs the writer's tool-use quality; no mid-size model id is configured, so it runs where it always ran. |
+| `generate` | large (`BEDROCK_GENERATION_MODEL`) | The text a controller or analyst reads and cites is the one place quality is bought. |
+| `decide_money` | none | An amount, a rate or an approval is computed by code and checked by a person; asking for its model raises. |
+
+An unknown task kind raises `UnroutedTask`; it never falls back to the large model. `tests/test_gateway_routing.py` pins every resolved id to what the adapter used before the table existed.
+
+In production: a mid tier for planning and a per-row quality-versus-cost evaluation.
+In this demo: two tiers, because `config.py` holds two model ids.
 
 ## How it is used
 
@@ -19,6 +37,7 @@ The L3 Models layer: the only place the answer-writing models are spoken to.
 - Only this folder imports `boto3` for chat models. Embedding and rerank calls to Bedrock live in `retrieval/embed.py` and `retrieval/rerank.py` and are named in the allowlist of `test_boto3_only_behind_the_doors` (`tests/test_architecture.py`).
 - The model proposes tool calls; it never runs them. The harness decides.
 - Tool planning is tested offline for both adapters in `tests/test_gateway.py`.
+- Every model call is recorded through `observability/usage.py` (tokens, latency, outcome); the offline stub's counts are estimates and say so.
 - The Judge is a second model role, so a draft is checked by a separate call.
 - `guardrailConfig` is present only when `BEDROCK_GUARDRAIL_ID` is configured; the adapter is tested with a stubbed Bedrock client.
 
