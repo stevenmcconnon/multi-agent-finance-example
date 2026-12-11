@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from decimal import Decimal
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -76,8 +75,10 @@ Figure = tuple[str, str, str]  # (type, sign, value): ("money", "-", "1000"), ("
 
 def _numbers(text: str) -> set[Figure]:
     """Every figure in `text`, typed: money, percent, date or number. Money and percentages keep their sign ("+", "-"
-    or ""); a date or other number has none. The value drops thousands separators and trailing zeros, so $8,100 and
-    $8,100.00 are one figure."""
+    or ""); a date or other number has none. The value is the written digits without thousands separators, leading
+    integer zeros, trailing fractional zeros or a bare point, so $8,100 and $8,100.00 are one figure, 007 is 7 and 0.0
+    is 0. It is compared as text and never rounded: a decimal context keeps 28 digits and would make two long figures
+    that differ after them one value."""
     out: set[Figure] = set()
     for m in _FIGURE.finditer(_PARENS.sub(r"-$\1", text)):
         if m["date"]:
@@ -85,7 +86,9 @@ def _numbers(text: str) -> set[Figure]:
             continue
         kind = "percent" if m["pct"] else "money" if m["usd"] else "number"
         sign = (m["sign"] or "").replace("\u2212", "-") if kind != "number" else ""  # \u2212: a typographic minus
-        out.add((kind, sign, format(Decimal(m["num"].replace(",", "")).normalize(), "f")))
+        whole, _, frac = m["num"].replace(",", "").partition(".")
+        frac = frac.rstrip("0")
+        out.add((kind, sign, (whole.lstrip("0") or "0") + (f".{frac}" if frac else "")))
     return out
 
 
@@ -112,6 +115,8 @@ def number_gate(draft: str, evidence: str) -> list[str]:
       a word from _UP                                neither (only -figures, _DOWN words)  withheld
       a word from _DOWN (fell, decreased, ...)       a word from _DOWN or a -figure        allowed, else withheld
       a figure absent from the evidence              -                                     withheld
+      a figure written another way: $8,100,          $8,100.00, 7, or a long figure equal  allowed; compared as
+        007, a figure past 28 digits                   digit for digit                       text, never rounded
 
     Not enforced, so not proven by code: a number spelled out in words ("nine thousand"); a true figure or direction
     put on the wrong account, line or period inside the same evidence (each is found somewhere in it); a direction

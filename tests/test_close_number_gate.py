@@ -54,6 +54,28 @@ CASES = [
     ("direction flipped, no figure", "Software expense declined from the prior month [1].", ROSE, True),
     ("a new figure", "Software expense rose $9,999.00 [1].", ROSE, True),
     ("a date made of parts the evidence holds", "Posted 2027-11-04 [1].", DETAIL, True),
+    # Compared as text, never rounded: past 28 significant digits a decimal context would round both sides to one value.
+    ("thousands separators and trailing zeros", "Software expense was $8,100 [1].", ROSE, False),
+    ("leading zeros are dropped: 007 is 7", "Due in 007 days [1].", "Due in 7 days.", False),
+    ("zero written two ways", "A change of $0 [1].", "A change of $0.00.", False),
+    (
+        "a long integer that differs after the 28th digit",
+        "Paid $123456789012345678901234567891 [1].",
+        "Paid $123456789012345678901234567890.",
+        True,
+    ),
+    (
+        "a long fraction that differs after the 28th digit",
+        "Paid $0.12345678901234567890123456789 [1].",
+        "Paid $0.12345678901234567890123456788.",
+        True,
+    ),
+    (
+        "a long figure written differently",
+        "Paid $123,456,789,012,345,678,901,234,567,890 [1].",
+        "Paid $123456789012345678901234567890.00.",
+        False,
+    ),
     # Stated limits: code does not catch these; the second-model verifier is the control, and it is a model.
     ("LIMIT: a number spelled out in words", "Software expense rose by nine thousand dollars [1].", ROSE, False),
     ("LIMIT: a true figure in the wrong role", "The prior month was $8,100.00 [1].", ROSE, False),
