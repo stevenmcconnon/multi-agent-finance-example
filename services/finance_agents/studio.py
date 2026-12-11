@@ -76,6 +76,7 @@ def build_chat_graph(checkpointer: BaseCheckpointSaver | None = None) -> Any:
     finally:
         chat.understand = _understand
         chat_wiring.configure(**wiring)  # drops the cached graph that holds the Studio node; the wiring stays
+    # checkpointer: none given, so Studio's own persistence, not wiring's MemorySaver; table in close/wiring.py
     return compiled.builder.compile(checkpointer=checkpointer)
 
 

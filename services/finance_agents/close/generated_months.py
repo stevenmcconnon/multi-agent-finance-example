@@ -12,6 +12,24 @@ December also has a fiscal year-end and, half the time, a prepaid whose service 
 every generated month can close. Each income and expense balance stays non-zero after the month's entries, so a
 December's closing entry names every account an earlier month of the year posted to (close/ledger.py's order rule).
 
+What each planted item changes in the books, and what the checks make of it (the finding kinds come from
+close/agents/reconciler.py and analyst.py; tests/test_close_generated_months.py asserts the same mapping):
+
+    item                 book fields it changes                          finding kind        treatment, level
+    bank_fee             bank_lines: one wire-fee debit                  bank_fee            entry, confirm
+    outstanding_check    book_cash: a check the bank never shows         outstanding_check   timing, info
+    deposit_in_transit   book_cash: a deposit the bank never shows       deposit_in_transit  timing, info
+    amount_difference    book_cash and bank_lines: same ref, amounts     amount_mismatch     human, confirm
+                         differ by a multiple of 9
+    unposted_invoice     payables: an invoice with posted_to_gl False    unposted_invoice    entry, confirm
+    prepaid_annual       book_cash, bank_lines, expense_detail (with     prepaid_reclass     entry, confirm
+                         service dates) and activity["6100"]
+    elapsed_prepaid      prepaid_schedule (December only)                elapsed_prepaid     entry, confirm
+
+The generator below builds in the order: seed draws, the balanced base, then one branch per planted item, then
+`assemble`. Every book cash line moves the trial balance's cash, and equity absorbs the difference
+(month_assembly.py), so the trial balance still sums to zero whatever is planted.
+
 It deliberately holds no committed month (demo_months.py) and no rule about who may read a month (demo_data.py). It
 builds through `month_assembly.assemble`, so its trial balance balances and its cash ties by construction.
 """

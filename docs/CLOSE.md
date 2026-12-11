@@ -185,7 +185,10 @@ Each finding has a treatment (`entry`, `timing`, `human`, `explain`) and a level
 - Ledger cash that differs from the books' cash lines (opening balance plus every line) is a `blocker`
   (`cash_does_not_tie_to_ledger`): the bank reconciliation proves the cash lines against the bank, and this
   ties those lines to the ledger.
-- A tool error ends the run `failed`, nothing is drafted.
+- A tool error ends the run `failed`, nothing is drafted. The report names the step and a stable code, for example
+  `bank_reconciliation: tool_unavailable` (`tool_unavailable`, `tool_timeout`, `tool_failed`), never the exception
+  text; that goes to the server log and the redacted audit row. A ledger outage is `tool_unavailable`, not a
+  ledger-specific code. A business refusal (`books_not_found`) keeps its own code. Test: `tests/test_public_errors.py`.
 - Drafts are checked once, by `propose_journal_entry` (`entry_problems` on the chart), so an entry that fails
   is never drafted and shows as `entry_refused`; the reviewer does not repeat that check.
 - Two identical lines on one day (two \$35.00 bank fees) are two findings and two entries: the second's id and
@@ -250,10 +253,14 @@ holds the cases.
 `Ledger` is a port with two adapters. `MemoryLedger` is the default. `HttpLedger` calls the Go service when
 `HR_LEDGER_URL` is set. `tests/test_ledger_contract.py` runs one set of rules against both; the Go half runs
 when `LEDGER_TEST_URL=http://localhost:8090` is set with `make ledger` running (continuous integration does this).
+`make test-ledger-months` builds the Go service, starts it, runs that contract file and
+`tests/test_close_months_go_ledger.py`, and stops it.
 
 The rules: another organization's entry is `not_found`; an entry's preparer cannot post it
 (`separation_of_duties`); a period with drafts cannot close (`open_drafts`); a closed period refuses changes
-(`period_closed`); a retried post returns the stored entry. Both adapters also hold the year-end to two rules about
+(`period_closed`); a retried post returns the stored entry; a replay of an entry id with a different entity, period,
+source, memo or lines is `id_conflict` (`_same` in `close/ledger.py`, `Draft` in `services/ledger-go/ledger.go`).
+Both adapters also hold the year-end to two rules about
 shape and order (section 18):
 
 - At draft, an entry whose source starts `year_end_closing:` may touch only revenue, expense and retained-earnings
@@ -399,11 +406,13 @@ registry, because one developer and no cloud run exist here.
 
 ## 12. The controller's screen: `apps/web/src/pages/ClosePage.tsx`
 
-The approval step has a screen at `/close` in the web app. `ClosePage.tsx` (270 lines) composes the page; the pieces are
+The approval step has a screen at `/close` in the web app. `ClosePage.tsx` (268 lines) composes the page; the pieces are
 in `apps/web/src/components/close/` (`CloseStartForm`, `SummaryStrip`, `CloseEntryCard`, `FindingCard`,
 `ExplanationCard`, `JournalTable`, `BalanceTable`, `PostedEarlier`, `DecisionBar`, `SourcePanel`, `CloseResult`, and
 smaller ones) and the data and focus logic is in the hooks `src/lib/useCloseReview.ts`, `src/lib/useFocusRequest.ts`
-and `src/lib/useStartChoice.ts`. It calls four routes in `api/routes/close.py`: `GET /close/periods` lists the months
+and `src/lib/useStartChoice.ts`. The request state machine is `src/lib/closeFlow.ts` (no API calls, no rendering), and
+the decision rules are pure functions in `src/lib/closeDecision.ts`. It calls four routes in `api/routes/close.py`:
+`GET /close/periods` lists the months
 that can be chosen, `POST /close` starts a close, `GET /close/{thread_id}` reads it, and
 `POST /close/{thread_id}/decide` posts the decision. The
 approver is always the principal in the bearer token; the body has no field to name one and refuses extra
@@ -429,8 +438,12 @@ The page is built so a controller can decide quickly without being able to decid
   (`src/lib/periods.ts` holds the range check and the default, 2026-11). If the route is missing or fails, the form
   falls back to two text inputs, entity and period, and the server still validates them. A generated month shows a
   "Synthetic books" chip in the summary strip; its hint carries the seed.
-- **A hint on every control and term.** `components/Hint.tsx` shows a plain-words sentence on hover, on keyboard focus
-  and on tap, and Escape dismisses it. The sentence is tied to its control with `aria-describedby` and is placed by
+- **A hint on every control and term.** `components/Hint.tsx` has four named variants: `TermHint` (plain words or a
+  badge, a tab stop), `PassiveHint` (text inside a button or summary, opens on hover and tap, not a tab stop),
+  `ControlHint` (an enabled control, which gets `aria-describedby`) and `ControlHint` with `disabled` (the wrapper is
+  the tab stop and takes the tap, because a disabled control gets no events of its own). A hint shows a plain-words
+  sentence on hover, on keyboard focus and on tap, and Escape dismisses it. The sentence is tied to its control with
+  `aria-describedby` and is placed by
   `src/lib/hintPlace.ts` under the control, or above when there is no room, kept inside the window. A disabled control
   (the submit button, "Approve all remaining", a preparer's locked bar) is wrapped so the hint can still be read, and
   the hint says why it is disabled. All the wording is one typed map, `src/lib/hints.ts`; `src/lib/hints.test.ts`
@@ -445,14 +458,27 @@ The page is built so a controller can decide quickly without being able to decid
 - **Keyboard review.** `j` and `k` move, `a` approves, `r` rejects and moves focus to a required note.
   "Approve all remaining" stays disabled until every entry has been opened once (`src/lib/close.ts`).
 - **Separation of duties before the click.** If the signed-in user prepared the entries, the controls are
-  disabled with the reason shown. The server still refuses it (the decision door, then the ledger); the screen does
-  not rely on itself.
+  disabled with the reason shown (`separationBlock` in `src/lib/closeDecision.ts`). If the screen could not read who is
+  signed in (the identity read failed), approval is locked too, with the reason "We could not confirm who is signed
+  in" and a reload prompt: an unknown identity locks, it never unlocks. The server still refuses a preparer's decision
+  (the decision door, then the ledger); the screen does not rely on itself.
 - **Already posted.** Entries an earlier run posted (`posted_earlier`) show in their own "Already posted" section, with
   no controls: they are history, not a decision. The section also shows on the final result, after the decision.
-- **Quick persona switches.** The page reloads the thread when the persona changes. Responses are sequenced
-  (`src/lib/latestOnly.ts`, used in `useCloseReview.ts`): only the most recently started load may apply its result, so a
-  slow answer for the previous persona cannot overwrite the current one.
+- **Quick persona switches.** The page reloads the thread when the persona changes. Every request (load, start,
+  decide) is one generation-numbered transaction in `CloseFlow.run` (`src/lib/closeFlow.ts`, built on
+  `src/lib/latestOnly.ts`): only the most recently started one may apply its result, success or failure, so a slow
+  answer for the previous persona cannot overwrite the current one. The load is a single transaction, `loadWork`:
+  who is signed in (`GET /me`) and the package are fetched together and applied together, and a persona switch
+  forgets both first, so the new person never sees the previous one's controls even when the package arrives before the
+  identity.
 - **Nothing optimistic.** Money actions wait for the server.
+- **Tests.** `npm test` in `apps/web` runs 66 tests under `node --test` (the pure logic in `src/lib/`, including
+  `closeFlow`, `closeDecision` and the contract mirrors in `src/lib/schemas/`: `system.ts`, `filing.ts`, `close.ts`),
+  then 11 component tests under vitest with happy-dom (`src/components/Hint.dom.test.tsx`, five tests: the four hint
+  variants, including a tap and a focus on a disabled control; `src/pages/ClosePage.dom.test.tsx`, six tests: an empty
+  package confirmed by another approver, the preparer told why they cannot decide, entries posted earlier shown as
+  history on the package and the final result, a persona switch never showing the previous persona's controls, and an
+  older request that fails late changing nothing). Counts as run on 2026-12-10 (no earlier run is recorded).
 - **Before and after, computed by the server.** Each entry shows the balance of every account it touches
   before and after that entry, with account names; the screen only formats integer cents. Each entry's
   source panel shows the finding it came from, as the redacted copy the guardrails produce.
@@ -559,8 +585,24 @@ retained-earnings line, so nothing goes to retained earnings. No closing entry i
 an adjusting entry is still a draft, and the preparer cannot decide it (section 4). Tax provisions, audit adjustments,
 consolidation and information returns are out of scope ([DISCOVERY.md](DISCOVERY.md)).
 
+The two runs in order (the repository's docs use no diagram language, so this is a numbered sequence):
+
+1. Controller starts the close of the year-end period. Close service: run 1 reconciles and drafts the adjusting
+   entries; no closing entry yet.
+2. Controller approves the adjusting entries. Ledger: they go from draft to posted.
+3. Anything asks the ledger to close the period. Ledger: refused with `year_end_closing_required`; the period stays
+   open.
+4. Controller starts a second close of the same period (a new thread). Close service: run 2 finds every adjusting entry
+   already posted and carries them as `posted_earlier` (read-only); it drafts the closing entry from the trial balance
+   after them.
+5. Controller approves the closing entry as its own package. Ledger: it goes from draft to posted.
+6. The period is closed: the ledger now allows it.
+
+A month with no adjusting entry skips steps 1 to 3.
+
 In production: the accounting system's trial balance already includes posted entries.
-In this demo: unadjusted books plus the entries the ledger returns, because each month's books are static, committed or seeded.
+In this demo: unadjusted books plus the entries the ledger returns, because each month's books are static, committed
+or seeded.
 
 ## 19. Memory from earlier closes: `close/memory/`
 
@@ -648,15 +690,18 @@ text, are listed with their tests in [GUARDRAILS.md](GUARDRAILS.md) under "Month
   deposit therefore never reach the next month's statement, and a check that clears in a later month would block it.
 - A month's income and expense balances are that month's activity, not the year to date (the shortcut in
   `close/month_assembly.py`), so December's closing entry closes December's activity.
-- The automated tests close the new months through the in-memory ledger only. Against the Go ledger, six months
-  (August, September, October and December 2026, March 2025 and December 2027) were closed once by hand from the
-  command line on 2026-12-10; that is one pass, not a recorded test.
+- `tests/test_close_months_go_ledger.py` closes the five committed months and six generated months (the first
+  generated December, the first month that plants nothing, and four chosen with a fixed seed) through the real graph
+  against the Go ledger, each under a fresh organization, and checks each month's outcome; it also closes December
+  twice and replays it a third time. It runs when `LEDGER_TEST_URL` is set (`make test-ledger-months`; CI sets it) and
+  skips otherwise. The other generated months are closed through the in-memory ledger only.
 - The demo ledger locks only the period that was closed. Closing December closes December; an earlier month of the
   year that was never closed still accepts a posting, and nothing stops posting to a month after its year has closed.
 - A clean month, August 2026, was driven in a browser through "Confirm close with no entries" on 2026-12-10, and a
   generated month (March 2025) was driven in a browser too. That is one pass each, not a recorded test.
 - The screen's hints and dropdowns were not tested with a screen reader, on a real touch device, in Safari or
-  Firefox, or in dark mode. Each hint adds a keyboard tab stop where the control it explains is disabled or a term.
+  Firefox, or in dark mode. The component tests run in happy-dom, a simulated browser, so a tap there is a dispatched
+  click, not a touch. Each hint adds a keyboard tab stop where the control it explains is disabled or a term.
 - The Temporal workflow was tested on Temporal's time-skipping test server, not a deployed cluster.
 - Live trace export was verified once, on 2026-12-10, with `docker compose up -d otel-collector phoenix` and
   `HR_LEDGER_URL=http://localhost:8090 uv run python -m finance_agents.close run --trace`: the collector reported 25

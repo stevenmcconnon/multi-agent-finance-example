@@ -44,7 +44,13 @@ class DecisionRefused(Exception):
 def _checkpoint_id(thread_id: str) -> str:
     """The key the checkpointer stores this close under. The API's filing chat shares the Postgres saver and prefixes
     `filing:`, so a caller's thread id in one graph never extends the other's checkpoint chain. Not `checkpoint_ns`:
-    LangGraph reserves it for subgraph paths. Everything outside the checkpointer keeps the caller's plain id."""
+    LangGraph reserves it for subgraph paths ("" is the root graph, `|` separates a subgraph level), so prefixing leaves
+    the root namespace untouched. Everything outside the checkpointer keeps the caller's plain id.
+
+        graph             public thread id   saver key
+        filing assistant  X                  filing:X
+        month-end close   X                  close:X
+    """
     return f"close:{thread_id}"
 
 

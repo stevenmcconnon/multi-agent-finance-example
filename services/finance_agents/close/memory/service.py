@@ -41,7 +41,7 @@ REJECTION, APPROVAL, EXPLANATION = "rejection", "approval", "explanation"
 # and a key cannot grow without bound. "Approved N times" therefore reads "KEEP or more" at the cap.
 KEEP = 6
 SHOWN = 3  # rejections or explanations shown beside one item
-# The same text as presentation.WITHHELD; tests/test_close_memory.py pins it.
+# The same text as presentation.WITHHELD; tests/test_close_memory_store.py pins it.
 WITHHELD = "[withheld: suspected prompt injection]"
 # The role the Cedar policy (db/policies/tools.cedar, write_tools_admin) lets post a journal entry. A decision by anyone
 # else, or by the preparer, is not a controller decision and teaches nothing.

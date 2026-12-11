@@ -13,7 +13,7 @@ In this demo: the offline adapter is the default and the database one is opt-in,
     stack down and its demo output must be the same on every machine.
 
 The dollar and percent thresholds in these sentences are the ones close/checks.py computes with;
-tests/test_close.py reads them back out of this text so the two cannot drift.
+tests/test_close_tools.py reads them back out of this text so the two cannot drift.
 """
 
 from __future__ import annotations

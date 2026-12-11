@@ -3,7 +3,7 @@
 
 In production: this adapter against the queue the Terraform module creates, with the worker's IAM role (receive,
     delete, change visibility only).
-In this demo: tests drive it with a stubbed boto3 client (tests/test_events.py) and the demo uses MemoryQueue,
+In this demo: tests drive it with a stubbed boto3 client (tests/test_events_sqs.py) and the demo uses MemoryQueue,
     because no AWS call may be made from this repository's tests.
 """
 

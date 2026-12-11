@@ -217,6 +217,7 @@ def build_app(*, resolve: Resolver = resolve_principal) -> FastAPI:
                 run = RunInput(**data)
                 tid = uuid.uuid4().hex
                 owners[tid] = principal.org_id
+                # checkpointer: this process's MemorySaver (no lifespan calls startup()); table in close/wiring.py
                 return _task(await service.start_close(principal, run.entity, run.period, tid))
             approval = ApproveInput(**data)
             owned(approval.taskId, principal)

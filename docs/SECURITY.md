@@ -114,10 +114,16 @@ tool the caller was not offered is sent to the door on purpose (`filing_assistan
 the refusal is Cedar's decision with an audit row and the reader is told "Your role (analyst) may not create
 tickets; that needs the admin role. Nothing was changed." A denial is audited and
 changes nothing. `TurnBudget` caps tokens, tool calls and wall time per
-turn. Tests: `tests/test_harness.py` (denied call, cached call, retry, breaker, budget),
+turn. An unexpected failure inside a tool or the model call reaches a client as a stable code and a fixed message
+(`tool_unavailable`, `tool_timeout`, `model_call_failed`, `tool_failed`, `turn_failed`; `harness/errors.py`), never
+as the exception text, because a transport error names an internal host and a Bedrock error names the provider message
+and the model id. The detail goes to the server log and to the `tool.call` audit row, whose strings pass through the
+personal-data redactor. Business refusals (`forbidden`, `separation_of_duties`, `books_not_found`, ...) are returned
+results and pass through unchanged. A ledger outage shows as `tool_unavailable`, not a ledger-specific code (a known
+limit: transient failures are not told apart by dependency). Test: `tests/test_public_errors.py`. Tests: `tests/test_harness.py` (denied call, cached call, retry, breaker, budget),
 `tests/test_harness.py::test_write_tool_needs_explicit_approval`, `::test_concurrent_same_key_runs_the_tool_once`,
 `tests/test_mcp.py::test_carol_write_tool_over_mcp_needs_approval`,
-`tests/test_agent.py::test_planned_tool_outside_the_principals_registry_is_refused_by_cedar`,
+`tests/test_filing_routing.py::test_planned_tool_outside_the_principals_registry_is_refused_by_cedar`,
 `::test_ticket_request_from_a_role_without_the_tool_is_refused_at_the_door`, `::test_create_ticket_declined_changes_nothing`.
 
 ### 7. Cross-tenant access

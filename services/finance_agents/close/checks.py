@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from .books import PERIOD_PATTERN, RETAINED_EARNINGS, Books, CashLine, ExpenseLine, Invoice, PrepaidItem, account_type
 
 # Mirrors of the written policies (close/policies.py). The policy text is what a person reads and what the
-# commentary cites; these are the same thresholds as numbers, pinned together by tests/test_close.py.
+# commentary cites; these are the same thresholds as numbers, pinned together by tests/test_close_tools.py.
 FLUX_MIN_CENTS = 100_000  # FIN-POL-007: explain a movement of $1,000.00 or more ...
 FLUX_MIN_PCT = 10.0  # ... that is also 10% or more of the prior month
 PREPAID_MIN_CENTS = 100_000  # FIN-POL-004: a payment of $1,000.00 or more covering more than one month

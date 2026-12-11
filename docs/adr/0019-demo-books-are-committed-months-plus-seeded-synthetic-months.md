@@ -59,7 +59,9 @@ generated months closed end to end in one ledger), `tests/test_api_close.py`.
 - The books carry no reconciling item from the month before (the `reconcile_bank` shortcut in `close/checks.py`), so a
   month's bank statement opens at its books' opening balance; September's uncleared check and October's short deposit
   never reach the next month. A month's income and expense balances are that month's activity, not the year to date.
-- The Go ledger closed six of the new months once by hand, not in a recorded test. The demo ledger closes only the period named, so it does not stop a
+- `tests/test_close_months_go_ledger.py` closes the five committed months and six generated months against the Go
+  ledger when `LEDGER_TEST_URL` is set (`make test-ledger-months`; CI sets it); the other generated months run through
+  the in-memory ledger only. The demo ledger closes only the period named, so it does not stop a
   posting to an earlier month of a year that has closed.
 - Only `acme-us` for the `acme` organization has books; the invariants hold for other entity names in the generator's
   tests, but no route serves them.

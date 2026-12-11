@@ -41,5 +41,5 @@ to it when the planner call fails.
 - A fourth model call per turn (understand, plan, generate, verify), with its latency and cost.
 - The plan is a single shot: it cannot react to a tool's result within the turn.
 - Tests cover the planner's contract (`tests/test_gateway.py`: never plans a tool it was not offered, parses
-  tool-use blocks) and the gates behind it (`tests/test_agent.py`: a tool outside the registry is refused by
+  tool-use blocks) and the gates behind it (`tests/test_filing_routing.py`: a tool outside the registry is refused by
   Cedar, an empty plan still searches).

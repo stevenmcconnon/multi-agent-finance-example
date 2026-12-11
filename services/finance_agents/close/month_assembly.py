@@ -5,6 +5,18 @@ The trial balance: cash is the opening plus the books' cash lines, payables the 
 income and expense the month's activity, and equity the balancing figure. The bank statement opens at the books'
 opening. It deliberately holds no month and no check (checks.py).
 
+Three derivations, each with its reason and the limit it implies:
+
+    equity ("3000") = -(sum of every other balance)
+        reason: the month balances by construction.
+        limit: equity is never an independent figure, so a wrong part is absorbed there, not flagged.
+    income and expense balance = the month's `activity`, not year to date
+        reason: the pinned month's books read this way.
+        limit: a December closing entry closes December only.
+    bank_opening_cents = book_opening_cents
+        reason: no reconciling item carries over from the month before.
+        limit: last month's uncleared items never show up in this month's reconciliation.
+
 shortcut: each bank statement opens at the books' opening, because the books carry no reconciling item from the month
     before (the checks.py `reconcile_bank` shortcut); upgrade with that shortcut.
 shortcut: a month's income and expense balances are that month's activity, as in the pinned month, so a December's

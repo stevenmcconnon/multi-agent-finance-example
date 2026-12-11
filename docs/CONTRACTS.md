@@ -25,8 +25,9 @@ Types: `services/finance_agents/contracts.py`. Ports: `interfaces.py`. Settings:
 
 ## TurnEvent.data by type
 - status: `{node, agent, kind, message}` (see "The agent team") · policy: `PolicyDecision` · retrieval: `{candidate_count, chunks:[{document_id, title, section, score}]}`
-- tool: `{tool, ok, latency_ms, from_cache, error?}` (`error` may be `forbidden`, `approval_required`, `denied`, `circuit_open`, `in_progress`, or `<ExceptionType>: <message>` when the tool itself failed) · token: `{text}` · hitl: `{tool, arguments, reason}`
-- answer: `Answer` · error: `{code, message}`; `code` is `budget_exceeded`, `nothing_pending`, or the exception's type name (for example `ModelCallFailed` when a Bedrock call fails)
+- tool: `{tool, ok, latency_ms, from_cache, error?}` (`error` is a code, never exception text: a business refusal such as `forbidden`, `approval_required`, `denied`, `circuit_open`, `in_progress`, `separation_of_duties` or `books_not_found`, or, after an unexpected failure, one of `tool_unavailable`, `tool_timeout`, `model_call_failed`, `tool_failed`; the detail goes to the server log and the redacted `tool.call` audit row only; `harness/errors.py`) · token: `{text}` · hitl: `{tool, arguments, reason}`
+- answer: `Answer` · error: `{code, message}`; `code` is `budget_exceeded`, `nothing_pending`, or, after an unexpected failure, a stable public code with a fixed message (`model_call_failed` when a Bedrock call fails, `tool_unavailable`, `tool_timeout`, `tool_failed`, or `turn_failed` for anything else; `harness/errors.py` `PUBLIC_MESSAGES`). The exception's type name and text are never in the stream. A ledger outage is `tool_unavailable`, not a ledger-specific code.
+- close report errors: a tool that failed unexpectedly puts `<tool>: <code>` in `report.errors` and `report.reason` (for example `bank_reconciliation: tool_unavailable`), the same code set as the tool event; a business refusal keeps its own code (`books_not_found`). Test: `tests/test_public_errors.py`.
 - guardrail: `{stage: "input", injection_suspected, redactions:[kind]}` (first event of a `/chat` stream) · `{stage: "output", redactions:[kind], uncited}` (just before `answer`)
 
 ## JSON Web Token (JWT) → Principal (`harness.identity`)

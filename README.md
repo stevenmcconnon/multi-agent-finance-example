@@ -238,6 +238,7 @@ Useful commands:
 ```sh
 make logs    # follow service logs
 make test    # run the test and evaluation suites
+make test-ledger-months  # start the Go ledger and close the demo months through it (needs Go, port 8090 free)
 make lint    # install locked web dependencies, then run formatting, lint, and type checks
 make down    # stop the local stack
 ```

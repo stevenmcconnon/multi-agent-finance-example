@@ -20,7 +20,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 @pytest.fixture(scope="session", autouse=True)
 def wire_graph():
-    """The real graph with MemorySaver, FakeGateway and the fake stores, exactly as tests/test_agent.py wires it."""
+    """The real graph with MemorySaver, FakeGateway and the fake stores, exactly as tests/filing_helpers.py wires it."""
     registry = ToolRegistry(
         [SearchDocumentsTool(FakeRetriever()), FactsSqlTool(FakeFactStore()), CalculatorTool(), CreateTicketTool()]
     )

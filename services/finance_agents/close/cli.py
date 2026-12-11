@@ -121,6 +121,7 @@ def _print_report(r: dict[str, Any]) -> None:
 async def _close_once(
     preparer: str, approver: str, approve: str, reject: list[str], period: str, thread: str
 ) -> dict[str, Any]:
+    # checkpointer: this process's MemorySaver (the command line never calls startup()); table in close/wiring.py
     out = await service.start_close(PEOPLE[preparer], ENTITY, period, thread)
     if out["status"] == "awaiting_approval":
         package = out["package"]

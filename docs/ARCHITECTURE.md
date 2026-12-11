@@ -137,7 +137,8 @@ idempotency, retries, breaker, audit). The Researcher preserves the required doc
 trailing planned read calls to the remaining tool budget. For a numeric question the facts are the evidence:
 `facts_sql` runs first, the document search is skipped when facts come back (it is the fallback when none do),
 and for exactly two periods of one concept the Researcher runs the `calculator` tool and adds the change as its
-own evidence line. A request for a write tool the caller was not offered is still sent to `run_tool`, so the
+own evidence line (which facts answer is `agents/fact_selection.py`; the write-tool door and the wording of a write
+call's result are `agents/actions.py`). A request for a write tool the caller was not offered is still sent to `run_tool`, so the
 refusal is Cedar's audited decision, not a hidden menu. Before a write call on the caller's menu runs,
 `Approver.ask` parks the thread with `interrupt()` inside `act` itself (there is no
 separate `hitl` node) until `approve()` resumes it with a `Command`; the node re-runs with the decision. The model's evidence is built only from what those calls

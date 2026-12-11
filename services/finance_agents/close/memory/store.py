@@ -75,8 +75,8 @@ class InMemoryMemory:
         return len(doomed)
 
 
-# Every statement carries the organization predicate; tests/test_close_memory.py pins that, as test_architecture.py
-# pins the ACL predicate on chunk queries.
+# Every statement carries the organization predicate; tests/test_close_memory_store.py pins that, as
+# test_architecture.py pins the ACL predicate on chunk queries.
 _PUT_SQL = (
     "INSERT INTO close_memory "
     "(org_id, entity, namespace, key, value, written_by, written_at, thread_id, agent_version) "

@@ -208,5 +208,7 @@ uv run python -m finance_agents.close run --period 2025-03    # a generated mont
 December's first approval posts the adjusting entries; the command then says so and runs a second close that proposes
 the closing entry, and prints both packages.
 
+Screenshots: the sixteen images in `screenshots/` were taken on 2026-11-11 and show the chat and Documents pages only. None shows the Close screen, so the 2026-12-10 screen changes (the period and entity dropdowns, the one-sentence hints, the summary strip) are not pictured, and this section is text only.
+
 Proves: separation of duties is visible before the click and enforced after it, by the decision door (which refuses the preparer and non-admins) and again by the ledger; the model writes no
 number the controller sees. The screen runs in the local stack (`make up`), so it needs the same Postgres as chat.

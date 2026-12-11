@@ -186,5 +186,8 @@ requires 30 pairs per version before it will say a difference is distinguishable
 
 `test_accounting_identical` runs all 26 scenario books under every version and requires identical entries, amounts,
 treatments, levels, statuses, explanations and package lists. Its case ids are listed in `baseline.json`, and
-`close/versions.py` assigns a version only when every scenario's case for it is listed there. After this change the
-baseline does not list them yet: run `make eval-baseline`, read the diff and commit it, and v2 becomes assignable.
+`close/versions.py` assigns a version only when every scenario's case for it is listed there. The committed
+baseline now lists all 26 cases for both `v1` and `v2`, so `versions.cleared()` clears both. A future version stays
+control-only (`not_cleared`) until its full set of 26 cases is in the baseline and the baseline's `agent_version` equals
+the code's `CLOSE_AGENT_VERSION`: add the `Version`, make its cases pass, run `make eval-baseline`, read the diff and
+commit it.

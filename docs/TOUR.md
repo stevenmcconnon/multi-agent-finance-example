@@ -104,9 +104,9 @@ around each tool and model call.
 
 A number takes its own path through this door. For a numeric question the Researcher runs `facts_sql` first;
 when facts come back the document search is skipped (it runs as the fallback when none do), the fiscal years
-named in the question filter the facts, and for exactly two periods of one concept `Researcher._change` runs
+named in the question filter the facts, and for exactly two periods of one concept `Researcher._change` (facts chosen by `agents/fact_selection.py`) runs
 the `calculator` tool twice and adds the change as its own evidence line. A request for a write tool the
-caller was not offered (`Researcher.door_calls`) is still sent to `run_tool`, so the refusal is Cedar's
+caller was not offered (`Researcher.door_calls`, which uses `agents/actions.py`) is still sent to `run_tool`, so the refusal is Cedar's
 decision with an audit row; the answer carries reason `action_forbidden`.
 
 `mcp_server/server.py` binds the same registry to a Model Context Protocol (MCP) server for the principal in `HR_TOKEN`; a Claude
@@ -129,7 +129,7 @@ deterministic answer from the evidence lines.
 returns `{grounded, confidence, unsupported_claims}` as JavaScript Object Notation (JSON), parsed by `extract_json` into a
 `Verification`. An unparsable verifier is a failed verification. `after_verify`: grounded -> `answer`;
 otherwise regenerate once with the unsupported claims named in the system prompt, then `abstain`.
-`tests/test_agent.py::test_ungrounded_draft_is_regenerated_then_abstains` proves the loop and its ceiling.
+`tests/test_filing_grounding.py::test_ungrounded_draft_is_regenerated_then_abstains` proves the loop and its ceiling.
 
 ## 10. Answer, output guardrail, audit
 
@@ -163,6 +163,6 @@ resume cannot run it twice and a second ticket with different arguments still ru
 | Add a tool | `harness/tools/<name>.py`, register in `tools/__init__.py`, add `tool:<name>` to `db/policies/schema.cedarschema` and `tools.cedar` | `tests/test_harness.py`, `tests/test_authz.py` |
 | Change ranking | `retrieval/hybrid.py` (fusion) or `retrieval/rerank.py` | `tests/test_retrieval.py` |
 | Change a query | `retrieval/sql.py` only | `tests/test_architecture.py` guards the predicate |
-| Add a graph node | `filing_assistant/graph.py` `_graph()`, the agent in `filing_assistant/agents/<name>.py`, the node table in `ARCHITECTURE.md` | `tests/test_agent.py` |
+| Add a graph node | `filing_assistant/graph.py` `_graph()`, the agent in `filing_assistant/agents/<name>.py`, the node table in `ARCHITECTURE.md` | `tests/test_filing_routing.py` |
 | Add a source system | `ingest/<source>.py` + an `acl.py` mapping; `writer.py` is source-agnostic | `tests/test_ingest.py` |
 | Change turn-boundary safety | `guardrails/` and `api/routes/chat.py`; update `GUARDRAILS.md` | `tests/test_guardrails.py`, `tests/test_api.py` |
