@@ -221,6 +221,11 @@ class ClosePeriodTool:
             books = self._source(principal, inp.entity, inp.period)
         except KeyError:
             return refused(self.spec.name, "books_not_found")
+        # Who proves what at a year-end close:
+        #   this tool    amounts: the books plus EVERY posted entry of the period, closing lines recomputed; any left
+        #                refuses (so a wrong closing entry that posted is caught here, close/year_end.py)
+        #   the ledger   shape and posting order only: a closing entry touches only income, expense and retained
+        #                earnings, and is the latest posting on each account; it never sums a balance
         if checks.is_year_end(books):
             # A fiscal year ends only once its income and expense balances are closed to retained earnings: the closing
             # entry is posted, after the adjusting entries, as its own approval (close/year_end.py).

@@ -36,10 +36,28 @@ controller approves it, the ledger posts it. Run 2: the static books still lack 
 again and the Preparer proposes the same entry; its id is a hash of its content, so the ledger returns it already
 posted and it goes to `posted_earlier`. The closing entry is computed from the books plus that entry (account 6200 is
 $3,900.00, not $1,500.00) and the entry is shown to the controller and never approved twice.
-Not rediscovered: if run 2's checks do not find the entry again (the invoice was changed or removed from the source
-list, so the proposal gets a different id or none), the posted entry is not in `posted_earlier`, the closing entry is
-computed without it, and `YearEnd` does not notice. The ledger's own closing rule (close/ledger.py) checks shape and
-order, not amounts, so it would not catch the difference either. This is a limit, not a handled case.
+Not rediscovered: run 2's checks may not find a run-1 entry again, because the source list changed between the runs.
+`YearEnd` does not notice; the close-period tool does (close/tools.py `ClosePeriodTool`: it applies EVERY posted entry
+of the period to the books and recomputes the closing lines).
+  changed proposal  the invoice now reads $2,500.00: run 2 drafts a new adjusting entry (new content, new id) beside
+                    the posted one and holds the closing entry. Approved, both post and 6200 counts the invoice twice;
+                    the next run's closing entry is built from the books plus the new one only, posts, and
+                    `close_period` is refused (`year_end_closing_required`). Rejected, it stays a draft and
+                    `close_period` is refused while a draft exists. The period stays open either way.
+  removed proposal  the invoice is gone: run 2 has no `posted_earlier`, drafts the closing entry from the static books
+                    (6200 at $1,500.00), and the controller's approval POSTS that wrong entry. `close_period` then finds
+                    6200 still holding $2,400.00 and is refused (`year_end_closing_required`): the report says `open`,
+                    reason `close_period: year_end_closing_required`; the period stays open, and a later run finds the
+                    closing entry already posted and is refused again. The report's adjusted trial balance covers only
+                    this run's entries, so it shows the income statement cleared: only the reason shows the refusal.
+  (pinned by tests/test_close_year_end_workflow.py
+  `test_a_posted_adjustment_run_two_does_not_rediscover_leaves_the_year_open`; the changed case was run by hand.)
+
+In production: a wrong posted entry is corrected by a reversing entry through the ledger, and the closing entry is
+    recomputed from the ledger's own trial balance.
+In this demo: nothing corrects or reverses the wrong entry automatically, and the period stays open until a person
+    fixes the ledger, because the demo ledgers have no reversal or void door.
+shortcut: no reversal of a wrong posted closing entry, upgrade when the ledger gets a reversal door.
 
 In production: the accounting system's trial balance already includes posted entries, so run 2 reads it directly.
 In this demo: the books are the period's UNADJUSTED trial balance and the entries come back from the ledger, so the

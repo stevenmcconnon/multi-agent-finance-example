@@ -379,7 +379,7 @@ What is never in a span: a memo, a vendor name, an amount, a card number, a toke
 process that exports (the API, the A2A and tool servers, the command line, the Temporal worker helper): graph node
 inputs and outputs are hidden, exception and status text is stripped to the exception type, a failed tool call is
 exported as a stable error code only (the full error stays in the audit row), and the tool spans leave out the `memo`,
-`lines` and `source` arguments (entry ids, entities and periods stay). `tests/test_close_observability.py` closes a
+`lines` and `source` arguments (entry ids, entities and periods stay). `tests/test_close_tracing.py` closes a
 month whose bank memos hold a card number and an injection and searches every span attribute and event for them.
 The Go ledger gets the trace id by a `traceparent` request header and writes `trace_id` on its request log line, so
 `grep <trace id>` on the ledger log finds the calls one close made (seen live: the three draft calls of the run above
@@ -613,10 +613,26 @@ The two runs in order (the repository's docs use no diagram language, so this is
 
 A month with no adjusting entry skips steps 1 to 3.
 
-Not handled (a limit, stated in `close/year_end.py`): an entry posted in run one that run two's checks do not
-rediscover. If the source changed so run 2 proposes a different id or none, that posted entry is not in
-`posted_earlier`, the closing entry is computed without it, and `YearEnd` does not notice; the ledger's closing rule
-checks shape and order, not amounts, so it would not catch the difference either.
+An entry posted in run 1 that run 2's checks do not rediscover (the source list changed between the runs) is not
+noticed by `YearEnd`, but it is caught before the period closes: the `close_period` tool applies every posted entry
+of the period to the books and recomputes the closing lines, and refuses while any are left
+(`close/year_end.py` states both cases in full):
+
+- Changed proposal (the invoice's amount changed): run 2 drafts a second adjusting entry with a new id beside the
+  posted one and holds the closing entry. Approved, the expense is counted twice and the closing entry later drafted
+  from the books plus the new entry leaves a balance, so `close_period` is refused; rejected, it stays a draft and
+  `close_period` is refused while a draft exists. The period stays open either way.
+- Removed proposal (the invoice is gone): run 2 drafts the closing entry from the static books alone, and approving it
+  posts that wrong entry. `close_period` then finds account 6200 still holding $2,400.00 and refuses with
+  `year_end_closing_required`; the report's status is `open` and its reason names the refusal, and the period stays
+  open. The report's adjusted trial balance covers only that run's entries, so it shows the income statement cleared.
+  Pinned by `test_a_posted_adjustment_run_two_does_not_rediscover_leaves_the_year_open`
+  (tests/test_close_year_end_workflow.py).
+
+In production: a wrong posted entry is corrected by a reversing entry through the ledger, and the closing entry is
+computed from the ledger's own trial balance.
+In this demo: nothing corrects or reverses the wrong entry automatically, and the period stays open until a person
+fixes the ledger, because the demo ledgers have no reversal or void door.
 
 In production: the accounting system's trial balance already includes posted entries.
 In this demo: unadjusted books plus the entries the ledger returns, because each month's books are static, committed

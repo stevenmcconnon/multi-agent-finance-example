@@ -153,6 +153,12 @@ async def approve(state: CloseState) -> dict[str, Any]:
     return {"decision": Controller().ask(reporting.package(state, _src()))}
 
 
+# What `post` leaves, per decision (the report node turns a reason into status "open", no reason into "closed"):
+#   decision                         close_period  report reason                                             status
+#   all approved, all posted         called, ok    none                                                      closed
+#   one rejected                     not called    some entries were rejected or refused and remain drafts   open
+#   a post refused (ledger error)    not called    some entries were rejected or refused and remain drafts   open
+#   year-end closing still required  refused       close_period: year_end_closing_required                   open
 async def post(state: CloseState) -> dict[str, Any]:
     approver = Principal(**state["approver"])
     registry, thread = _reg(), state["thread_id"]

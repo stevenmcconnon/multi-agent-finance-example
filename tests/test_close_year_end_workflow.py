@@ -201,3 +201,32 @@ async def test_a_closing_entry_already_posted_is_history_not_a_second_decision()
     assert again["package"]["entries"] == []
     assert [e["source"] for e in again["package"]["posted_earlier"]] == ["year_end_closing:2026-12"]
     assert again["package"]["review"]["year_end"]["closing_entry"] == "posted"
+
+
+async def test_a_posted_adjustment_run_two_does_not_rediscover_leaves_the_year_open():
+    """Run one posts the INV-881 adjustment; the source then drops the invoice, so run two drafts the closing entry from
+    the static books alone (6200 at $1,500.00, not $3,900.00). It posts, but the close-period tool applies every posted
+    entry to the books, finds 6200 still holding $2,400.00 and refuses: the wrong closing entry stays posted, the period
+    stays open, and nothing corrects or reverses it."""
+    ledger = MemoryLedger()
+    wire(december(INVOICE), ledger)
+    assert (await approve_all(await run()))["status"] == "open"
+
+    wire(december(), ledger)  # the same ledger; the invoice is gone from the source list
+    second = await run()
+    (closing,) = second["package"]["entries"]
+    assert second["package"]["posted_earlier"] == []  # the run-one entry is not rediscovered
+    assert ("6200", 0, 150_000) in lines(closing) and ("3100", 0, 1_640_000) in lines(closing)  # without the invoice
+    done = await approve_all(second)
+    assert done["status"] == "open" and done["report"]["reason"] == "close_period: year_end_closing_required"
+    assert [p["id"] for p in done["report"]["posted"] if p["ok"]] == [closing["id"]]  # the wrong entry IS posted
+    stored = await ledger.entries(CAROL, "t", "acme-us", PERIOD)
+    assert sorted((e.source, e.status) for e in stored) == [
+        ("unposted_invoice:INV-881", "posted"),
+        ("year_end_closing:2026-12", "posted"),
+    ]
+    assert checks.income_statement_balances(checks.apply_entries(december().trial_balance, stored)) == {
+        "6200": 240_000
+    }  # the residual the close-period tool sees
+    # The report adjusts only this run's books and entries, so it shows the income statement cleared.
+    assert not checks.income_statement_balances(done["report"]["adjusted_trial_balance"])
