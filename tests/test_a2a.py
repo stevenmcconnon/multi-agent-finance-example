@@ -5,9 +5,11 @@ from __future__ import annotations
 
 from uuid import UUID
 
+import fakeredis.aioredis
 import httpx
 import pytest
 from finance_agents.a2a.app import build_app, resource
+from finance_agents.authz.group_cache import GroupCache
 from finance_agents.close import wiring
 from finance_agents.close.ledger import MemoryLedger
 from finance_agents.close.tools import close_registry, demo_source
@@ -15,7 +17,8 @@ from finance_agents.config import settings
 from finance_agents.contracts import Principal
 from finance_agents.gateway import FakeGateway
 from finance_agents.harness.devtoken import mint
-from finance_agents.harness.identity import InvalidToken
+from finance_agents.harness.identity import InvalidToken, verify_token
+from finance_agents.limits import MAX_BODY_BYTES, MAX_DECISIONS, MAX_NOTE
 from langgraph.checkpoint.memory import MemorySaver
 
 ORG, OTHER_ORG = UUID("00000000-0000-0000-0000-000000000001"), UUID("00000000-0000-0000-0000-000000000002")
@@ -26,6 +29,10 @@ STRANGER = Principal(user_id="carol", org_id=OTHER_ORG, org_slug="globex", group
 PEOPLE = {("alice", "acme"): ALICE, ("bob", "acme"): BOB, ("carol", "acme"): CAROL, ("carol", "globex"): STRANGER}
 ALL = "close:read close:run close:approve"
 RUN = {"skill": "close.run", "entity": "acme-us", "period": "2026-11"}
+
+
+async def _org(slug):
+    return ORG
 
 
 async def _resolve(access):
@@ -207,3 +214,58 @@ async def test_the_401_challenge_names_an_error_only_when_a_token_was_presented(
     assert (await rpc(client, "junk", "tasks/get", {"id": "x"})).headers["www-authenticate"] == (
         'Bearer error="invalid_token"'
     )
+
+
+async def test_a_failed_token_check_logs_its_reason_and_answers_nothing_else(close_graph, caplog):
+    async def groups_down(access):
+        async def resolver(org_id, user_id):
+            raise ConnectionError("SENTINEL-db.internal:5432")
+
+        cache = GroupCache(fakeredis.aioredis.FakeRedis(), resolver=resolver)
+        return await verify_token(access.token, audience=access.resource, org_resolver=_org, groups=cache)
+
+    transport = httpx.ASGITransport(app=build_app(resolve=groups_down))
+    with caplog.at_level("INFO"):
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+            r = await rpc(c, token(), "message/send", message(RUN))
+    assert r.status_code == 401 and r.content == b""
+    assert "SENTINEL" not in repr(dict(r.headers)) and "SENTINEL-db.internal:5432" in caplog.text
+
+
+async def _waiting_task(client):
+    task = await start(client)
+    return task["id"], [e["id"] for e in task["artifacts"][0]["parts"][0]["data"]["entries"]]
+
+
+async def _still_waiting(client, task_id):
+    got = (await rpc(client, token(scope="close:read"), "tasks/get", {"id": task_id})).json()["result"]
+    assert got["status"]["state"] == "input-required"
+
+
+async def test_decisions_over_the_limits_are_invalid_params_and_nothing_is_resumed(client):
+    tid, ids = await _waiting_task(client)
+    too_many = {"skill": "close.approve", "taskId": tid, "approved": [f"e{i}" for i in range(MAX_DECISIONS + 1)]}
+    long_note = {"skill": "close.approve", "taskId": tid, "rejected": {ids[0]: "x" * (MAX_NOTE + 1)}}
+    extra = {"skill": "close.approve", "taskId": tid, "approved": ids, "approver": "carol"}
+    bad_task = {"skill": "close.approve", "taskId": "../etc", "approved": ids}
+    for data in (too_many, long_note, extra, bad_task):
+        r = await rpc(client, token("carol"), "message/send", message(data))
+        assert r.status_code == 200 and r.json()["error"]["code"] == -32602, data
+    run_extra = {**RUN, "approver": "carol"}
+    assert (await rpc(client, token(), "message/send", message(run_extra))).json()["error"]["code"] == -32602
+    await _still_waiting(client, tid)
+
+
+async def test_an_oversized_body_is_413_before_it_is_parsed(client):
+    tid, ids = await _waiting_task(client)
+    huge = {"skill": "close.approve", "taskId": tid, "approved": ids, "rejected": {"x": "y" * MAX_BODY_BYTES}}
+    r = await rpc(client, token("carol"), "message/send", message(huge))
+    assert r.status_code == 413
+    headers = {"Authorization": f"Bearer {token('carol')}"}
+
+    async def chunks():  # no Content-Length: the running count must catch it
+        for _ in range(MAX_BODY_BYTES // 1024 + 2):
+            yield b" " * 1024
+
+    assert (await client.post("/a2a/rpc", headers=headers, content=chunks())).status_code == 413
+    await _still_waiting(client, tid)

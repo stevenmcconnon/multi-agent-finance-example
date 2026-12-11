@@ -284,3 +284,30 @@ async def test_jwks_endpoint_down_is_a_401_not_a_crash(monkeypatch, cognito_mode
     monkeypatch.setattr(identity, "_jwks_client", client)
     with pytest.raises(identity.InvalidToken):
         await verify(cognito_token())
+
+
+SENTINEL = "SENTINEL-db.internal:5432"
+
+
+async def test_jwks_failure_detail_is_logged_not_raised(monkeypatch, cognito_mode, caplog):
+    def boom(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(SENTINEL)
+
+    monkeypatch.setattr(
+        identity,
+        "_jwks_client",
+        identity.JwksClient("https://keys.test/jwks.json", transport=httpx.MockTransport(boom)),
+    )
+    with caplog.at_level("ERROR"), pytest.raises(identity.InvalidToken) as raised:
+        await verify(cognito_token())
+    assert SENTINEL not in str(raised.value) and SENTINEL in caplog.text
+
+
+async def test_group_resolution_failure_detail_is_logged_not_raised(local_mode, caplog):
+    async def down(org_id: UUID, user_id: str) -> dict[str, list[str]]:
+        raise ConnectionError(SENTINEL)
+
+    cache = GroupCache(fakeredis.aioredis.FakeRedis(), resolver=down)
+    with caplog.at_level("ERROR"), pytest.raises(identity.InvalidToken) as raised:
+        await identity.verify_token(local_token(exp=int(time.time()) + 300), org_resolver=org_resolver, groups=cache)
+    assert SENTINEL not in str(raised.value) and SENTINEL in caplog.text

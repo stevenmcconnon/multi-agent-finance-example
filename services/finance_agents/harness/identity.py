@@ -8,12 +8,14 @@ natively, because a trigger Lambda adds a deployable for no claim the demo needs
 
 Who the caller IS comes from the token; what they MAY do comes from the database (authz.group_cache),
 token groups are a hint only. `exp` is required in both modes. Any failure raises InvalidToken; callers
-turn that into 401. Nothing here reads the prompt. Claim layout: docs/CONTRACTS.md "JWT".
+turn that into 401 with a fixed message; an infrastructure failure's detail is logged here, never raised.
+Nothing here reads the prompt. Claim layout: docs/CONTRACTS.md "JWT".
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -26,6 +28,7 @@ from ..authz.group_cache import GroupCache
 from ..config import Settings, settings
 from ..contracts import Principal
 
+log = logging.getLogger(__name__)
 LOCAL_ISSUER = "multi-agent-finance-example-local"
 REQUIRED_SCOPE = "api/access"  # Terraform modules/identity: resource server `api`, scope `access`
 ORG_GROUP_PREFIX = "org:"  # Cognito group `org:<slug>` names the user's org (Terraform modules/identity)
@@ -101,8 +104,9 @@ class JwksClient:
                 res = await http.get(self._url)
                 res.raise_for_status()
                 self._keys = res.json()
-        except Exception as exc:
-            raise InvalidToken(f"signing keys unavailable: {exc}") from None
+        except Exception:
+            log.exception("signing keys unavailable")  # the detail stays here; InvalidToken carries a fixed reason
+            raise InvalidToken("signing keys unavailable") from None
 
 
 _jwks_client: JwksClient | None = None
@@ -183,8 +187,9 @@ async def verify_token(
     org_id = await org_resolver(org)
     try:
         resolved = await (groups or group_cache()).get(org_id, user)
-    except Exception as exc:  # DB down -> no groups -> deny; never trust the token's hint instead
-        raise InvalidToken(f"principal resolution failed: {exc}") from None
+    except Exception:  # DB down -> no groups -> deny; never trust the token's hint instead
+        log.exception("principal resolution failed")  # the detail stays here, never in the exception a caller shows
+        raise InvalidToken("principal resolution failed") from None
     iat = claims.get("iat")
     return Principal(
         user_id=user,

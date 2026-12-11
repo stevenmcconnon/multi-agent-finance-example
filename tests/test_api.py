@@ -8,6 +8,7 @@ import uuid
 from uuid import UUID
 
 import fakeredis
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from finance_agents import db
@@ -16,13 +17,15 @@ from finance_agents.api import dependencies
 from finance_agents.authz import audit
 from finance_agents.authz.group_cache import GroupCache
 from finance_agents.contracts import Chunk, RetrievalResult
-from finance_agents.filing_assistant import wiring
+from finance_agents.filing_assistant import service, wiring
 from finance_agents.gateway import FakeGateway
 from finance_agents.guardrails import ratelimit
 from finance_agents.harness import identity, runner
 from finance_agents.harness.devtoken import DEV_USERS, mint
 from finance_agents.harness.registry import ToolRegistry
 from finance_agents.harness.tools import CalculatorTool, CreateTicketTool, FactsSqlTool, SearchDocumentsTool
+from finance_agents.limits import MAX_BODY_BYTES
+from jose import jwt
 from langgraph.checkpoint.memory import MemorySaver
 
 ORG = UUID("00000000-0000-0000-0000-000000000001")
@@ -221,3 +224,67 @@ def test_email_in_the_question_is_redacted_everywhere(client, monkeypatch):
 def test_control_characters_are_422_with_reasons(client):
     r = client.post("/chat", json={"question": "what\x00\x01?"}, headers=_auth("alice"))
     assert r.status_code == 422 and r.json()["detail"]["reasons"] == ["control_characters"]
+
+
+def test_a_failed_group_lookup_is_a_fixed_401_and_the_detail_is_logged(client, monkeypatch, caplog):
+    async def down(org_id, user_id):
+        raise ConnectionError("SENTINEL-db.internal:5432")
+
+    groups = GroupCache(fakeredis.aioredis.FakeRedis(), resolver=down)
+
+    async def verify(token: str):
+        return await identity.verify_token(token, org_resolver=_org, groups=groups)
+
+    monkeypatch.setattr(dependencies, "verify_token", verify)
+    with caplog.at_level("INFO"):
+        r = client.get("/me", headers=_auth("alice"))
+    assert r.status_code == 401 and r.json() == {"detail": "invalid token"}
+    assert "SENTINEL" not in r.text + repr(dict(r.headers)) and "SENTINEL-db.internal:5432" in caplog.text
+
+
+def test_a_failed_key_fetch_is_a_fixed_401_and_the_detail_is_logged(client, monkeypatch, caplog):
+    def boom(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("SENTINEL-db.internal:5432")
+
+    keys = identity.JwksClient("https://keys.test/jwks.json", transport=httpx.MockTransport(boom))
+
+    async def verify(token: str):
+        return await keys.keys_for(token)
+
+    monkeypatch.setattr(dependencies, "verify_token", verify)
+    with caplog.at_level("INFO"):
+        r = client.get("/me", headers={"Authorization": f"Bearer {jwt.encode({}, 'k', headers={'kid': 'a'})}"})
+    assert r.status_code == 401 and r.json() == {"detail": "invalid token"}
+    assert "SENTINEL" not in r.text + repr(dict(r.headers)) and "SENTINEL-db.internal:5432" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/chat/t1/approve", {"approved": True, "note": "n" * 501}),
+        ("/chat/t1/approve", {"approved": True, "approver": "carol"}),
+        ("/chat/" + "a" * 65 + "/approve", {"approved": True}),
+        ("/chat/has space/approve", {"approved": True}),
+    ],
+)
+def test_approval_input_limits_resume_nothing(client, monkeypatch, path, body):
+    async def must_not_run(*a, **kw):
+        raise AssertionError("the turn was resumed")
+
+    monkeypatch.setattr(service, "approve", must_not_run)
+    assert client.post(path, json=body, headers=_auth("alice")).status_code == 422
+
+
+def test_replay_of_a_bad_thread_id_is_422(client):
+    assert client.get("/threads/" + "a" * 65 + "/replay", headers=_auth("alice")).status_code == 422
+
+
+def test_an_oversized_body_is_413_declared_or_streamed(client):
+    big = {"question": "ok?", "pad": "x" * MAX_BODY_BYTES}
+    assert client.post("/chat", json=big, headers=_auth("alice")).status_code == 413
+
+    def chunks():  # no Content-Length
+        for _ in range(MAX_BODY_BYTES // 1024 + 2):
+            yield b" " * 1024
+
+    assert client.post("/chat", content=chunks(), headers=_auth("alice")).status_code == 413

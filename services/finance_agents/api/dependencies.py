@@ -6,6 +6,7 @@ It deliberately holds no route and no business rule; the routes (api/routes/) de
 
 from __future__ import annotations
 
+import logging
 from typing import Annotated
 
 from fastapi import Depends, HTTPException
@@ -15,6 +16,7 @@ from ..contracts import Principal
 from ..guardrails.ratelimit import LIMITER
 from ..harness.identity import InvalidToken, verify_token
 
+log = logging.getLogger(__name__)
 _bearer = HTTPBearer(auto_error=False)
 
 
@@ -26,7 +28,8 @@ async def current_principal(
     try:
         return await verify_token(creds.credentials)
     except InvalidToken as exc:
-        raise HTTPException(401, f"invalid token: {exc}") from None
+        log.info("token refused: %s", exc)  # the reason is for the operator; the client always gets the same words
+        raise HTTPException(401, "invalid token", headers={"WWW-Authenticate": "Bearer"}) from None
 
 
 Caller = Annotated[Principal, Depends(current_principal)]

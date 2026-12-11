@@ -11,10 +11,10 @@ import json
 import logging
 import uuid
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Path
+from pydantic import BaseModel, ConfigDict, Field
 from sse_starlette.sse import EventSourceResponse
 
 from ...authz import audit
@@ -22,22 +22,25 @@ from ...contracts import TurnEvent
 from ...filing_assistant import service
 from ...guardrails import check_input, check_output
 from ...guardrails.bedrock import BedrockGuardrail
+from ...limits import ID_PATTERN, MAX_ID, MAX_NOTE
 from ..dependencies import Caller, rate_limited
 
 log = logging.getLogger(__name__)
 router = APIRouter()
+ChatThread = Annotated[str, Path(max_length=MAX_ID, pattern=ID_PATTERN)]  # the same bound the body's thread_id has
 
 BEDROCK_GUARDRAIL = BedrockGuardrail()
 
 
 class ChatBody(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
-    thread_id: str | None = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    thread_id: str | None = Field(None, max_length=MAX_ID, pattern=ID_PATTERN)
 
 
 class ApproveBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     approved: bool
-    note: str | None = None
+    note: str | None = Field(None, max_length=MAX_NOTE)  # may be empty: approving needs no reason
 
 
 async def _guard_output(events: AsyncIterator[TurnEvent], first: TurnEvent | None) -> AsyncIterator[TurnEvent]:
@@ -108,7 +111,7 @@ async def chat(body: ChatBody, principal: Caller) -> EventSourceResponse:
 
 
 @router.post("/chat/{thread_id}/approve", dependencies=[Depends(rate_limited)])
-async def chat_approve(thread_id: str, body: ApproveBody, principal: Caller) -> EventSourceResponse:
+async def chat_approve(thread_id: ChatThread, body: ApproveBody, principal: Caller) -> EventSourceResponse:
     try:
         await service._assert_owner(principal, thread_id)
     except PermissionError as exc:
@@ -117,7 +120,7 @@ async def chat_approve(thread_id: str, body: ApproveBody, principal: Caller) -> 
 
 
 @router.get("/threads/{thread_id}/replay")
-async def thread_replay(thread_id: str, principal: Caller) -> list[dict]:
+async def thread_replay(thread_id: ChatThread, principal: Caller) -> list[dict]:
     try:
         return await service.replay(principal, thread_id)
     except PermissionError as exc:

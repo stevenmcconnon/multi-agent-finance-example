@@ -24,7 +24,10 @@ precedes `answer` for output.
 
 ## Rules that hold here
 
-- Every route except `/healthz`, `/metrics`, `/config` and `/auth/dev-token` needs a bearer token; any identity failure is a 401.
+- Every route except `/healthz`, `/metrics`, `/config` and `/auth/dev-token` needs a bearer token; any identity failure is a 401: no token answers `missing bearer token`, and a refused token always answers
+  `{"detail": "invalid token"}` with `WWW-Authenticate: Bearer`, the reason going only to the server log (`tests/test_api.py`).
+- Every request body is capped at 64 KiB (413 `request body too large`, by `Content-Length` and by a running count for a
+  chunked body, `limits.py` `BodyLimitMiddleware`); route identifiers, notes and decision lists have the bounds in `limits.py`.
 - `/config` names the model backend and models with no secrets, so the web app can show "Models: offline stub" (`test_config_names_the_offline_stub_without_auth`).
 - `/documents` reuses the retrieval predicate (`sql.SCOPE_PREDICATE`, which includes `ACL_PREDICATE`): `test_documents_route_reuses_the_predicate` in `tests/test_architecture.py`.
 - `/auth/dev-token` answers 404 unless `HR_JWT_MODE=local`, and 400 for an unknown dev user.

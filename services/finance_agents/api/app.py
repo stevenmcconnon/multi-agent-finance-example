@@ -23,6 +23,7 @@ from ..close import wiring as close_wiring
 from ..config import settings
 from ..filing_assistant import wiring as filing_wiring
 from ..harness.identity import check_config
+from ..limits import BodyLimitMiddleware
 from ..observability import setup_otel
 from .routes import chat, close, documents, system
 
@@ -47,6 +48,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="multi-agent-finance-example", lifespan=lifespan)
+app.add_middleware(BodyLimitMiddleware)  # 413 before the body is read; see limits.py
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.hr_cors_origins.split(","),

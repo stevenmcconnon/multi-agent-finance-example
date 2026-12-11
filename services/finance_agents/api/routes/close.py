@@ -17,16 +17,16 @@ from ...authz import audit
 from ...close import service
 from ...close.books import PERIOD_PATTERN
 from ...close.demo_data import listing
+from ...limits import ID_PATTERN, MAX_DECISIONS, MAX_ID, EntryId, Identifier, Note
 from ..dependencies import Caller, rate_limited
 
 router = APIRouter()
-_ID = r"^[A-Za-z0-9_-]+$"
-CloseThread = Annotated[str, Path(max_length=64, pattern=_ID)]
+CloseThread = Annotated[str, Path(max_length=MAX_ID, pattern=ID_PATTERN)]
 CLOSE_NOT_FOUND = "close not found"  # the same body for an unknown thread and another organization's
 
 
 class CloseBody(BaseModel):
-    entity: str = Field(min_length=1, max_length=64, pattern=_ID)
+    entity: Identifier
     period: str = Field(pattern=PERIOD_PATTERN)
 
 
@@ -36,10 +36,8 @@ class DecideBody(BaseModel):
     the package and a package left partly undecided (it holds the package): 422 `invalid_decision`, nothing resumed."""
 
     model_config = ConfigDict(extra="forbid")
-    approved: list[Annotated[str, Field(max_length=80)]] = Field(default=[], max_length=100)
-    rejected: dict[Annotated[str, Field(max_length=80)], Annotated[str, Field(min_length=1, max_length=500)]] = Field(
-        default={}, max_length=100
-    )
+    approved: list[EntryId] = Field(default=[], max_length=MAX_DECISIONS)
+    rejected: dict[EntryId, Note] = Field(default={}, max_length=MAX_DECISIONS)
 
     @model_validator(mode="after")
     def _one_answer_per_entry(self) -> DecideBody:

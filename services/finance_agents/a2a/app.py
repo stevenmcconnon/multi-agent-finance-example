@@ -16,6 +16,15 @@ with the refusal code: -32010 with HTTP 403 for `not_permitted_to_decide` (decid
 `preparer_cannot_decide`; -32602 for `invalid_decision` (an entry approved twice, approved and rejected at once, not
 in the package, or a package entry left undecided: every entry is approved or rejected in one decision).
 
+One request, five steps, all in `rpc` and `dispatch` below; the wire shapes they use are in a2a/protocol.py:
+  1. authenticate: bearer token, signature, expiry, issuer and this server's audience (401 and nothing else on failure);
+  2. scope: the method or skill's scope is in the token (403, `insufficient_scope`);
+  3. parse and validate: body at most `limits.MAX_BODY_BYTES` (413 before it is read), JSON-RPC envelope, then the
+     skill's request model with bounded ids and notes and no extra fields (-32602);
+  4. ownership: the task belongs to the caller's organization (else "task not found");
+  5. dispatch: `close.service` starts, decides or reads the close.
+A failed token never reveals why: the response is a bare 401 with `WWW-Authenticate`, and the reason is logged.
+
 Auth reuses the MCP server's verifier (`mcp_server.http.AudienceVerifier`: signature, expiry, issuer, `aud` bound to
 this server per Request for Comments (RFC) 8707) and its principal resolution (roles and groups from the database,
 never from the token).
@@ -41,168 +50,50 @@ and the decision-refused code -32010 are this server's own; the specification le
 from __future__ import annotations
 
 import json
+import logging
 import uuid
-from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field, ValidationError
+from fastapi.responses import Response
+from pydantic import ValidationError
 
 from ..close import service
-from ..config import settings
 from ..contracts import Principal
 from ..harness.identity import InvalidToken
+from ..limits import BodyLimitMiddleware
 from ..mcp_server.http import AudienceVerifier, Resolver, resolve_principal
 from ..observability.langsmith_tracing import setup_langsmith
 from ..observability.otel import expose_metrics, setup_tracing
+from .protocol import (
+    DECISION_REFUSED,
+    INSUFFICIENT_SCOPE,
+    INVALID_PARAMS,
+    INVALID_REQUEST,
+    METHOD_NOT_FOUND,
+    PARSE_ERROR,
+    SCOPE_READ,
+    TASK_NOT_FOUND,
+    UNSUPPORTED_OPERATION,
+    ApproveInput,
+    RpcError,
+    RunInput,
+    agent_card,
+    data_part,
+    reply,
+    resource,
+    skill_scope,
+    task_from_outcome,
+)
 
-PROTOCOL_VERSION = "0.3.0"
-SCOPE_RUN, SCOPE_APPROVE, SCOPE_READ = "close:run", "close:approve", "close:read"
-
-# JSON-RPC 2.0 errors, plus the A2A task-not-found code and one implementation-defined code.
-PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32700, -32600, -32601, -32602
-TASK_NOT_FOUND, UNSUPPORTED_OPERATION, INSUFFICIENT_SCOPE, DECISION_REFUSED = -32001, -32004, -32000, -32010
-
-SKILLS = [
-    ("close.run", "Run month-end close", "Reconcile bank and payables, analyze variances, draft entries.", SCOPE_RUN),
-    (
-        "close.approve",
-        "Approve close package",
-        "Approve or reject the drafted entries; a second person.",
-        SCOPE_APPROVE,
-    ),
-]
-
-
-def resource() -> str:
-    """This server's Open Authorization (OAuth) audience: not the MCP server's, so each refuses the other's token."""
-    return f"{settings.hr_mcp_resource.rstrip('/')}/a2a"
-
-
-def agent_card() -> dict[str, Any]:
-    scopes = {SCOPE_READ: "Read close status", SCOPE_RUN: "Start a close", SCOPE_APPROVE: "Approve a close package"}
-    return {
-        "protocolVersion": PROTOCOL_VERSION,
-        "name": "Month-end close agent",
-        "description": "Reconciles the books, drafts adjusting entries and waits for a second person to approve them.",
-        "url": f"{resource()}/rpc",
-        "preferredTransport": "JSONRPC",
-        "version": "0.1.0",
-        "capabilities": {"streaming": False, "pushNotifications": False, "stateTransitionHistory": False},
-        "defaultInputModes": ["application/json"],
-        "defaultOutputModes": ["application/json"],
-        "securitySchemes": {
-            "oauth2": {
-                "type": "oauth2",
-                "flows": {
-                    "authorizationCode": {
-                        # In production: the authorization server's authorize and token endpoints.
-                        # In this demo: placeholder addresses that nothing serves, because the local stack has no
-                        # authorization server; mint a token with harness/devtoken.py --audience ... --scope ...
-                        "authorizationUrl": "http://localhost:8000/oauth/authorize",
-                        "tokenUrl": "http://localhost:8000/oauth/token",
-                        "scopes": scopes,
-                    }
-                },
-            }
-        },
-        "security": [{"oauth2": [SCOPE_READ]}],
-        "skills": [
-            {
-                "id": sid,
-                "name": name,
-                "description": text,
-                "tags": ["finance", "close"],
-                "inputModes": ["application/json"],
-                "outputModes": ["application/json"],
-                "security": [{"oauth2": [scope]}],
-            }
-            for sid, name, text, scope in SKILLS
-        ],
-    }
-
-
-class RunInput(BaseModel):
-    skill: Literal["close.run"]
-    entity: str = Field(min_length=1)
-    period: str = Field(min_length=1)
-
-
-class ApproveInput(BaseModel):
-    skill: Literal["close.approve"]
-    taskId: str = Field(min_length=1)  # noqa: N815  # the wire name
-    approved: list[str] = Field(default_factory=list)
-    rejected: dict[str, str] = Field(default_factory=dict)
-
-
-class RpcError(Exception):
-    def __init__(self, code: int, message: str, status: int = 200, scope: str | None = None) -> None:
-        self.code, self.message, self.status, self.scope = code, message, status, scope
-
-
-def _task(outcome: dict[str, Any]) -> dict[str, Any]:
-    """A graph outcome as an A2A Task."""
-    status, tid = outcome["status"], outcome["thread_id"]
-    if status == "awaiting_approval":
-        state, text, name, body = (
-            "input-required",
-            "Approval pending for the close package.",
-            "package",
-            outcome["package"],
-        )
-    elif status == "closed":
-        state, text, name, body = "completed", "The period is closed.", "report", outcome["report"]
-    elif "report" in outcome:  # open, blocked or failed: nothing closed
-        state, name, body = "failed", "report", outcome["report"]
-        text = body.get("reason") or f"The period is {status}."
-    else:
-        state, text, name, body = "unknown", "No state is recorded for this task.", "", None
-    task: dict[str, Any] = {
-        "kind": "task",
-        "id": tid,
-        "contextId": tid,
-        "status": {
-            "state": state,
-            "message": {
-                "kind": "message",
-                "role": "agent",
-                "messageId": uuid.uuid4().hex,
-                "parts": [{"kind": "text", "text": text}],
-            },
-            "timestamp": datetime.now(UTC).isoformat(),
-        },
-        "artifacts": [],
-    }
-    if body is not None:
-        task["artifacts"].append(
-            {"artifactId": f"{tid}-{name}", "name": name, "parts": [{"kind": "data", "data": body}]}
-        )
-    return task
-
-
-def _data_part(params: dict[str, Any]) -> dict[str, Any]:
-    message = params.get("message")
-    parts = message.get("parts") if isinstance(message, dict) else None
-    if not isinstance(parts, list):
-        raise RpcError(INVALID_PARAMS, "message.parts is required")
-    for part in parts:
-        if isinstance(part, dict) and part.get("kind") == "data" and isinstance(part.get("data"), dict):
-            return part["data"]
-    raise RpcError(INVALID_PARAMS, "message needs a data part with a skill")
-
-
-def _skill_scope(data: dict[str, Any]) -> str:
-    scope = {"close.run": SCOPE_RUN, "close.approve": SCOPE_APPROVE}.get(str(data.get("skill")))
-    if scope is None:
-        raise RpcError(INVALID_PARAMS, f"unknown skill {data.get('skill')!r}")
-    return scope
+log = logging.getLogger(__name__)
 
 
 def build_app(*, resolve: Resolver = resolve_principal) -> FastAPI:
     setup_tracing(private=True)
     setup_langsmith(private=True)
     app = FastAPI(title="Month-end close A2A endpoint")
+    app.add_middleware(BodyLimitMiddleware)  # step 3: an oversized body is refused before it is read
     expose_metrics(app)  # /metrics: the close counters (observability/metrics.py)
     verifier = AudienceVerifier(audience=resource())
     owners: dict[str, Any] = {}  # task id -> organization id (see the module docstring)
@@ -218,10 +109,12 @@ def build_app(*, resolve: Resolver = resolve_principal) -> FastAPI:
                 tid = uuid.uuid4().hex
                 owners[tid] = principal.org_id
                 # checkpointer: this process's MemorySaver (no lifespan calls startup()); table in close/wiring.py
-                return _task(await service.start_close(principal, run.entity, run.period, tid))
+                return task_from_outcome(await service.start_close(principal, run.entity, run.period, tid))
             approval = ApproveInput(**data)
             owned(approval.taskId, principal)
-            return _task(await service.decide(principal, approval.taskId, approval.approved, approval.rejected))
+            return task_from_outcome(
+                await service.decide(principal, approval.taskId, approval.approved, approval.rejected)
+            )
         except ValidationError as exc:
             raise RpcError(INVALID_PARAMS, exc.errors()[0]["msg"]) from None
         except PermissionError:
@@ -235,8 +128,8 @@ def build_app(*, resolve: Resolver = resolve_principal) -> FastAPI:
 
     async def dispatch(principal: Principal, scopes: list[str], method: str, params: dict[str, Any]) -> dict[str, Any]:
         if method == "message/send":
-            data = _data_part(params)
-            need = _skill_scope(data)
+            data = data_part(params)
+            need = skill_scope(data)
         elif method == "tasks/get":
             need = SCOPE_READ
         else:
@@ -247,7 +140,7 @@ def build_app(*, resolve: Resolver = resolve_principal) -> FastAPI:
             return await send(principal, data)
         task_id = str(params.get("id", ""))
         owned(task_id, principal)
-        return _task(await service.status(principal, task_id))
+        return task_from_outcome(await service.status(principal, task_id))
 
     @app.get("/.well-known/agent-card.json")
     async def card() -> dict[str, Any]:
@@ -264,37 +157,22 @@ def build_app(*, resolve: Resolver = resolve_principal) -> FastAPI:
         try:
             body = json.loads(await request.body())
         except ValueError:
-            return _reply(None, error=(PARSE_ERROR, "parse error"))
+            return reply(None, error=(PARSE_ERROR, "parse error"))
         if not isinstance(body, dict) or body.get("jsonrpc") != "2.0" or not isinstance(body.get("method"), str):
-            return _reply(None, error=(INVALID_REQUEST, "not a JSON-RPC 2.0 request"))
+            return reply(None, error=(INVALID_REQUEST, "not a JSON-RPC 2.0 request"))
         rid, params = body.get("id"), body.get("params")
         if not isinstance(params, dict):
-            return _reply(rid, error=(INVALID_PARAMS, "params must be an object"))
+            return reply(rid, error=(INVALID_PARAMS, "params must be an object"))
         try:
             principal = await resolve(access)
-            return _reply(rid, result=await dispatch(principal, access.scopes, body["method"], params))
-        except InvalidToken:  # a validly signed token whose organization or user the directory does not know
+            return reply(rid, result=await dispatch(principal, access.scopes, body["method"], params))
+        except InvalidToken as exc:  # a validly signed token whose organization or user the directory does not know
+            log.info("token refused: %s", exc)  # the reason is for the operator, never the response
             return Response(status_code=401, headers={"WWW-Authenticate": 'Bearer error="invalid_token"'})
         except RpcError as exc:
             challenge = {"WWW-Authenticate": f'Bearer error="insufficient_scope", scope="{exc.scope}"'}
-            return _reply(
+            return reply(
                 rid, error=(exc.code, exc.message), status=exc.status, headers=challenge if exc.scope else None
             )
 
     return app
-
-
-def _reply(
-    rid: Any,
-    *,
-    result: Any = None,
-    error: tuple[int, str] | None = None,
-    status: int = 200,
-    headers: dict[str, str] | None = None,
-) -> JSONResponse:
-    body: dict[str, Any] = {"jsonrpc": "2.0", "id": rid}
-    if error:
-        body["error"] = {"code": error[0], "message": error[1]}
-    else:
-        body["result"] = result
-    return JSONResponse(body, status_code=status, headers=headers)
