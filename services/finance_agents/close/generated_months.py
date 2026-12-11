@@ -40,6 +40,7 @@ import calendar
 import datetime as dt
 import hashlib
 import random
+from typing import NamedTuple
 
 from .books import Books, ExpenseLine, Invoice, PrepaidItem
 from .month_assembly import Row, assemble, lines
@@ -74,18 +75,26 @@ def planted_items(entity: str, period: str, org: str = "acme") -> list[str]:
     return _month(org, entity, period)[1]
 
 
-def _month(org: str, entity: str, period: str) -> tuple[Books, list[str]]:
-    rng = random.Random(int(seed_for(org, entity, period), 16))
-    year, month = int(period[:4]), int(period[5:7])
+class _Base(NamedTuple):
+    """The balanced month before any planted item: bank and book rows, payables, expense detail and the two months'
+    activity. Planted items add to it."""
+
+    book: list[Row]
+    bank: list[Row]
+    payables: list[Invoice]
+    detail: list[ExpenseLine]
+    activity: dict[str, int]
+    prior: dict[str, int]
+
+
+def _base_month(rng: random.Random, year: int, month: int) -> _Base:
+    """Draws, in order, the figures every month shares. Its draws come before every planted item's, so moving them
+    here changes no output (the same seed gives the same books)."""
     last = calendar.monthrange(year, month)[1]
     mm = f"{month:02d}"
 
     def day(d: int) -> dt.date:
         return dt.date(year, month, d)
-
-    items = [] if rng.random() < 0.15 else sorted(rng.sample(ITEMS, rng.randint(1, 3)))
-    if month == 12 and rng.random() < 0.5:
-        items.append("elapsed_prepaid")
 
     revenue = rng.randrange(2_500_000, 3_500_001, 1_000)
     software = rng.randrange(400_000, 600_001, 1_000)
@@ -129,6 +138,23 @@ def _month(org: str, entity: str, period: str) -> tuple[Books, list[str]]:
         ExpenseLine(account="6100", date=day(5), amount_cents=software - domains, memo="Cloudhost hosting"),
         ExpenseLine(account="6100", date=day(22), amount_cents=domains, memo="Domain renewals"),
     ]
+    return _Base(book, bank, payables, detail, activity, prior)
+
+
+def _month(org: str, entity: str, period: str) -> tuple[Books, list[str]]:
+    rng = random.Random(int(seed_for(org, entity, period), 16))
+    year, month = int(period[:4]), int(period[5:7])
+    last = calendar.monthrange(year, month)[1]
+    mm = f"{month:02d}"
+
+    def day(d: int) -> dt.date:
+        return dt.date(year, month, d)
+
+    items = [] if rng.random() < 0.15 else sorted(rng.sample(ITEMS, rng.randint(1, 3)))
+    if month == 12 and rng.random() < 0.5:
+        items.append("elapsed_prepaid")
+
+    book, bank, payables, detail, activity, prior = _base_month(rng, year, month)
     schedule: list[PrepaidItem] = []
 
     for item in items:  # sorted, so the draws happen in the same order for the same seed

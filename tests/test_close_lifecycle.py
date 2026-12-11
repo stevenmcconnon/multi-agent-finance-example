@@ -101,7 +101,7 @@ class _MadeUpNumbers(FakeGateway):
         return await super().complete(role, system, messages, **kwargs)
 
 
-async def test_the_model_never_supplies_a_number():
+async def test_the_model_never_originates_a_number():
     setup(gateway=_MadeUpNumbers())
     out = await service.start_close(ALICE, ENTITY, PERIOD, "t1")
     [commentary] = out["package"]["commentary"]

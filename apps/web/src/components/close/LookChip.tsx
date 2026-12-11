@@ -1,7 +1,7 @@
 // The "Look here first" button on a model-ranked item. It only asks to open the reasons; the page owns the source panel.
 import { ControlHint } from "@/components/Hint";
-import type { Source } from "@/lib/close";
-import { attentionSource } from "@/lib/close";
+import type { Source } from "@/lib/closeSources";
+import { attentionSource } from "@/lib/closeSources";
 import type { Attention } from "@/lib/schemas";
 import { FOCUS } from "./styles";
 

@@ -1,5 +1,5 @@
 // The "Still unexplained" and "Worth a look" sections of a package under review. Display only: the model's ranking is a suggestion, not a verdict.
-import { accountLabel, SUGGESTION, varianceSource, worthSource, type Source } from "@/lib/close";
+import { accountLabel, SUGGESTION, varianceSource, worthSource, type Source } from "@/lib/closeSources";
 import { ControlHint } from "@/components/Hint";
 import DrCr from "./DrCr";
 import type { ClosePackage } from "@/lib/schemas";

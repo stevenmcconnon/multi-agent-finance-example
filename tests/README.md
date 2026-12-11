@@ -13,7 +13,10 @@ Fast pytest tests for the backend; continuous integration (CI) runs them togethe
 | `test_harness.py` | `run_tool` doors: Cedar, approval, idempotency, retry, breaker, budget, `specs_for`. |
 | `test_gateway.py` | The offline stub (understanding, planning, extractive writing) and the Bedrock adapter with a stubbed client: tool use, default model ids, refusals, failures, fallbacks. |
 | `test_retrieval.py` | SQL invariants, RRF order, calculator, relevance floor, facts; two cases need Postgres. |
-| `test_ingest.py` | Chunker, HTML parse and section names from U.S. Securities and Exchange Commission (SEC) item headings, facts filter, ACL by form, dead letter after five failures, the pinned demo corpus and the `demo` command, the EDGAR User-Agent check. |
+| `test_ingest_parse.py` | Chunker, HTML parse and section names from U.S. Securities and Exchange Commission (SEC) item headings. |
+| `test_ingest_filings.py` | EDGAR discovery per ticker and form, the facts filter, access groups by form. |
+| `test_ingest_jobs.py` | Idempotency key, dead letter after five failures, the `ingest` audit kind, embedding retries. Shared message in `ingest_helpers.py`. |
+| `test_ingest_demo_corpus.py` | The pinned demo corpus, the `demo` command and its exit codes, the EDGAR User-Agent check. |
 | `test_filing_routing.py`, `test_filing_approvals.py`, `test_filing_grounding.py`, `test_filing_ownership.py` | The whole LangGraph filing turn with `FakeGateway`, in-memory checkpointer and fixed chunks, split by what each proves: tool and fact routing, human approval, grounding and abstention, thread ownership and checkpoints. Shared wiring in `filing_helpers.py`. |
 | `test_close_tools.py`, `test_close_lifecycle.py`, `test_close_reporting.py`, `test_close_checkpoints.py` | The month-end close, offline: books, checks and tools; the graph lifecycle; the report and number gate; checkpointer wiring. Shared wiring in `close_helpers.py`. |
 | `test_close_memory_cleaning.py`, `_store.py`, `_recall.py`, `_close.py` | Close memory: cleaning, the store contract, recall, and use inside a close. Shared wiring in `close_memory_helpers.py`. |

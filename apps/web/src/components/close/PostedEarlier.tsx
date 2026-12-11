@@ -1,6 +1,6 @@
 // Entries posted in an earlier run of a year-end close, read-only. No approve/reject controls: they are history, not part of the decision.
 import Chip from "@/components/Chip";
-import { entrySource, type Source } from "@/lib/close";
+import { entrySource, type Source } from "@/lib/closeSources";
 import { lineTotals, usd } from "@/lib/money";
 import type { CloseEntry } from "@/lib/schemas";
 import JournalTable from "./JournalTable";

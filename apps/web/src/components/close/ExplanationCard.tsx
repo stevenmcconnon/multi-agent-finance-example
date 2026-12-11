@@ -1,7 +1,8 @@
 // One variance explanation, with numbered source markers, or a "Withheld" notice when verification failed. Display only: it never edits the text.
 import Chip from "@/components/Chip";
 import { ControlHint } from "@/components/Hint";
-import { accountLabel, commentarySource, explanationLines, explanationNotes, type Source } from "@/lib/close";
+import { explanationLines, explanationNotes } from "@/lib/close";
+import { accountLabel, commentarySource, type Source } from "@/lib/closeSources";
 import type { Commentary } from "@/lib/schemas";
 import LookChip from "./LookChip";
 import Remembered from "./Remembered";

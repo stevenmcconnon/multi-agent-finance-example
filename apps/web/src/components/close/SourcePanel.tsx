@@ -1,6 +1,6 @@
 // The record a figure was computed from, in a native modal <dialog>. It does not decide what to show or where focus returns: the page does.
 import { useEffect, useRef } from "react";
-import type { Source } from "@/lib/close";
+import type { Source } from "@/lib/closeSources";
 import CitationList from "@/components/CitationList";
 
 /** showModal() gives the browser's own focus containment, inert background and Escape; Escape fires `close`, which calls onClose. */

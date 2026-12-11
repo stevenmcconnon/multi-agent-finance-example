@@ -2,7 +2,8 @@
 import Chip from "@/components/Chip";
 import { ControlHint } from "@/components/Hint";
 import type { HintKey } from "@/lib/hints";
-import { findingAmount, findingSource, LEVEL_LABEL, type Source, type Tone } from "@/lib/close";
+import { findingAmount, LEVEL_LABEL, type Tone } from "@/lib/close";
+import { findingSource, type Source } from "@/lib/closeSources";
 import type { CloseFinding } from "@/lib/schemas";
 import LookChip from "./LookChip";
 import { CARD, FOCUS } from "./styles";

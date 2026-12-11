@@ -1,5 +1,5 @@
 // The year-end note and the all-entries balance table above the entry list. Display only.
-import { accountLabel } from "@/lib/close";
+import { accountLabel } from "@/lib/closeSources";
 import type { ClosePackage } from "@/lib/schemas";
 import BalanceTable from "./BalanceTable";
 

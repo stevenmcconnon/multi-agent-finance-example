@@ -2,7 +2,8 @@
 // Display only: the page supplies the report and handles opening sources.
 import Chip from "@/components/Chip";
 import { TermHint } from "@/components/Hint";
-import { accountLabel, accountSource, outcomeWords, refusalText, touchedAccounts, type Source, type Tone } from "@/lib/close";
+import { outcomeWords, refusalText, type Tone } from "@/lib/close";
+import { accountLabel, accountSource, touchedAccounts, type Source } from "@/lib/closeSources";
 import type { CloseReport } from "@/lib/schemas";
 import BalanceTable from "./BalanceTable";
 

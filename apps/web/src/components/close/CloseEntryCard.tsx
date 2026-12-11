@@ -3,7 +3,8 @@
 import Chip from "@/components/Chip";
 import { ControlHint, PassiveHint } from "@/components/Hint";
 import type { HintKey } from "@/lib/hints";
-import { earlierNotes, entryHeading, entrySource, isYearEndEntry, type Source, type Tone } from "@/lib/close";
+import { earlierNotes, entryHeading, isYearEndEntry, type Tone } from "@/lib/close";
+import { entrySource, type Source } from "@/lib/closeSources";
 import { usd, lineTotals } from "@/lib/money";
 import type { CloseEntry, CloseFinding } from "@/lib/schemas";
 import JournalTable from "./JournalTable";
