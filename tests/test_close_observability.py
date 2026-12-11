@@ -9,6 +9,7 @@ import re
 from uuid import UUID
 
 import pytest
+from close_helpers import _LaxVerifier
 from finance_agents.close import books as bk
 from finance_agents.close import graph, service, wiring
 from finance_agents.close.ledger import MemoryLedger
@@ -23,7 +24,6 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import SpanKind
 from prometheus_client import REGISTRY
-from test_close import _LaxVerifier
 
 ORG = UUID("00000000-0000-0000-0000-000000000001")
 ALICE = Principal(user_id="alice", org_id=ORG, org_slug="acme", groups=["finance", "analysts"], roles=["analyst"])

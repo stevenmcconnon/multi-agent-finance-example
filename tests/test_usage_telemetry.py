@@ -8,6 +8,8 @@ import contextvars
 import json
 
 import pytest
+from close_helpers import ALICE, CAROL, ORG
+from filing_helpers import _Facts, _Retriever
 from finance_agents.close import service, versions, wiring
 from finance_agents.close.ledger import MemoryLedger
 from finance_agents.close.tools import close_registry, demo_source
@@ -26,8 +28,6 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from prometheus_client import REGISTRY
-from test_agent import _Facts, _Retriever
-from test_close import ALICE, CAROL, ORG
 
 ROW_KEYS = {"use_case", "task", "model", "input_tokens", "output_tokens", "latency_ms", "outcome", "estimated"}
 
