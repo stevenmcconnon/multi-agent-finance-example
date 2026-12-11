@@ -1,9 +1,11 @@
-"""Close memory: what a controller decided in earlier closes, kept per organization and entity, shown next time.
+"""What close memory means: cleaning, pattern matching, remembering, recalling, erasing, permissions. Nothing else.
 
-Memory informs and never decides. It adds labels and quoted context ("From earlier closes") beside an entry or an
-explanation; it never changes which entries are proposed, their amounts, a finding's treatment or level, or whether
-approval is required. A pattern approved many times is a label, never a permission: money is approved by a person each
-time (docs/adr/0015-memory-informs-never-decides.md).
+Owns the three namespaces and their `Pattern` / `Decision` / `Explanation` values, the redaction of text on the way
+in and out, who may write (a controller's decision only) and who may list or erase (an administrator), and the
+deterministic recall of earlier periods. It deliberately does not know how rows are stored (`store.py`), and memory
+informs and never decides: it adds labels and quoted context beside an entry or an explanation; it never changes
+which entries are proposed, their amounts, a finding's treatment or level, or whether approval is required
+(docs/adr/0015-memory-informs-never-decides.md).
 
 Three namespaces, one row per decision, keyed `kind|vendor|accounts|period|entry id` (explanations: `account|period`):
   rejection    an entry the controller rejected, with the redacted note (remembered as a note, never promoted to a rule)
@@ -13,10 +15,6 @@ Three namespaces, one row per decision, keyed `kind|vendor|accounts|period|entry
 Recall is a keyed lookup by organization, entity, namespace and key prefix, from strictly earlier periods only.
 shortcut: no embedding search, a close has dozens of decisions a month and the keys carry the match; add vector search
 when an entity has thousands of rows and a vendor is spelled many ways.
-
-In production: the Postgres adapter (table `close_memory`, db/migrations/0003_close_memory.sql) behind the same port.
-In this demo: the in-memory adapter unless HR_CLOSE_MEMORY=postgres, because the close must run with the database down
-(so memory lasts for one process unless that is set).
 """
 
 from __future__ import annotations
@@ -24,17 +22,17 @@ from __future__ import annotations
 import logging
 import re
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
-from ..agent.graph import _CITE
-from ..authz import audit
-from ..config import settings
-from ..contracts import Principal
-from ..guardrails import check_input
-from . import CLOSE_AGENT_VERSION
+from ...authz import audit
+from ...contracts import Principal
+from ...filing_assistant.citations import _CITE
+from ...guardrails import check_input
+from .. import CLOSE_AGENT_VERSION
+from .store import Row, current, parse_rows
 
 log = logging.getLogger(__name__)
 
@@ -43,7 +41,8 @@ REJECTION, APPROVAL, EXPLANATION = "rejection", "approval", "explanation"
 # and a key cannot grow without bound. "Approved N times" therefore reads "KEEP or more" at the cap.
 KEEP = 6
 SHOWN = 3  # rejections or explanations shown beside one item
-WITHHELD = "[withheld: suspected prompt injection]"  # same text as team.WITHHELD; tests/test_close_memory.py pins it
+# The same text as presentation.WITHHELD; tests/test_close_memory.py pins it.
+WITHHELD = "[withheld: suspected prompt injection]"
 # The role the Cedar policy (db/policies/tools.cedar, write_tools_admin) lets post a journal entry. A decision by anyone
 # else, or by the preparer, is not a controller decision and teaches nothing.
 CONTROLLER_ROLE = "admin"
@@ -52,20 +51,6 @@ _RULE = re.compile(
 )
 _DATE = re.compile(r"\d{4}-\d{2}(?:-\d{2})?")
 _FIGURE = re.compile(r"\$?\d[\d,]*(?:\.\d+)?%?")
-
-
-class Row(BaseModel):
-    """One remembered decision with its provenance."""
-
-    org_id: UUID
-    entity: str
-    namespace: str
-    key: str
-    value: dict[str, Any]
-    written_by: str
-    written_at: datetime
-    thread_id: str
-    agent_version: str
 
 
 class Pattern(BaseModel):
@@ -95,123 +80,6 @@ class Explanation(BaseModel):  # the value of an explanation row
     account: str
     name: str
     text: str
-
-
-class MemoryStore(Protocol):
-    """Raw rows in and out; validation is shared (`_parse`), so a bad row is skipped the same way in every adapter."""
-
-    async def put(self, row: Row) -> None: ...
-    async def rows(
-        self, org_id: UUID, entity: str | None = None, namespace: str | None = None, prefix: str = ""
-    ) -> list[dict[str, Any]]: ...
-    async def delete(self, org_id: UUID, entity: str, namespace: str, key: str) -> int: ...
-    async def erase(self, org_id: UUID, entity: str | None = None) -> int: ...
-
-
-class InMemoryMemory:
-    def __init__(self) -> None:
-        self._rows: dict[tuple[UUID, str, str, str], dict[str, Any]] = {}
-
-    async def put(self, row: Row) -> None:
-        self._rows[(row.org_id, row.entity, row.namespace, row.key)] = row.model_dump()
-
-    async def rows(
-        self, org_id: UUID, entity: str | None = None, namespace: str | None = None, prefix: str = ""
-    ) -> list[dict[str, Any]]:
-        return [
-            dict(r)
-            for (o, e, n, k), r in self._rows.items()
-            if o == org_id and entity in (None, e) and namespace in (None, n) and k.startswith(prefix)
-        ]
-
-    async def delete(self, org_id: UUID, entity: str, namespace: str, key: str) -> int:
-        return int(self._rows.pop((org_id, entity, namespace, key), None) is not None)
-
-    async def erase(self, org_id: UUID, entity: str | None = None) -> int:
-        doomed = [k for k in self._rows if k[0] == org_id and entity in (None, k[1])]
-        for k in doomed:
-            del self._rows[k]
-        return len(doomed)
-
-
-# Every statement carries the organization predicate; tests/test_close_memory.py pins that, as test_architecture.py
-# pins the ACL predicate on chunk queries.
-_PUT_SQL = (
-    "INSERT INTO close_memory "
-    "(org_id, entity, namespace, key, value, written_by, written_at, thread_id, agent_version) "
-    "VALUES (%(org_id)s, %(entity)s, %(namespace)s, %(key)s, %(value)s, %(written_by)s, %(written_at)s, "
-    "%(thread_id)s, %(agent_version)s) "
-    "ON CONFLICT (org_id, entity, namespace, key) DO UPDATE SET value = EXCLUDED.value, "
-    "written_by = EXCLUDED.written_by, written_at = EXCLUDED.written_at, thread_id = EXCLUDED.thread_id, "
-    "agent_version = EXCLUDED.agent_version"
-)
-_ROWS_SQL = (
-    "SELECT org_id, entity, namespace, key, value, written_by, written_at, thread_id, agent_version FROM close_memory "
-    "WHERE org_id = %(org_id)s AND (%(entity)s::text IS NULL OR entity = %(entity)s) "
-    "AND (%(namespace)s::text IS NULL OR namespace = %(namespace)s) AND starts_with(key, %(prefix)s) "
-    "ORDER BY written_at DESC, key"
-)
-_DELETE_SQL = (
-    "DELETE FROM close_memory WHERE org_id = %(org_id)s AND entity = %(entity)s AND namespace = %(namespace)s "
-    "AND key = %(key)s"
-)
-_ERASE_SQL = "DELETE FROM close_memory WHERE org_id = %(org_id)s AND (%(entity)s::text IS NULL OR entity = %(entity)s)"
-
-
-class PostgresMemory:
-    async def put(self, row: Row) -> None:
-        from psycopg.types.json import Jsonb
-
-        from .. import db  # local import: the offline close never loads the database driver
-
-        await db.execute(_PUT_SQL, {**row.model_dump(), "org_id": str(row.org_id), "value": Jsonb(row.value)})
-
-    async def rows(
-        self, org_id: UUID, entity: str | None = None, namespace: str | None = None, prefix: str = ""
-    ) -> list[dict[str, Any]]:
-        from .. import db
-
-        params = {"org_id": str(org_id), "entity": entity, "namespace": namespace, "prefix": prefix}
-        return await db.fetch(_ROWS_SQL, params)
-
-    async def delete(self, org_id: UUID, entity: str, namespace: str, key: str) -> int:
-        from .. import db
-
-        return await db.execute(
-            _DELETE_SQL, {"org_id": str(org_id), "entity": entity, "namespace": namespace, "key": key}
-        )
-
-    async def erase(self, org_id: UUID, entity: str | None = None) -> int:
-        from .. import db
-
-        return await db.execute(_ERASE_SQL, {"org_id": str(org_id), "entity": entity})
-
-
-_store: MemoryStore | None = None
-
-
-def configure(store: MemoryStore | None = None) -> None:
-    """Tests inject a store; None resets to the default, chosen on first use."""
-    global _store
-    _store = store
-
-
-def current() -> MemoryStore:
-    global _store
-    if _store is None:
-        _store = PostgresMemory() if settings.hr_close_memory == "postgres" else InMemoryMemory()
-    return _store
-
-
-def _parse(raw: list[dict[str, Any]]) -> list[Row]:
-    """Valid rows, newest first. An unreadable row is skipped with a warning: memory never breaks a close."""
-    out: list[Row] = []
-    for r in raw:
-        try:
-            out.append(Row.model_validate(r))
-        except ValidationError as exc:
-            log.warning("close memory row skipped, unreadable: %s", exc.errors()[0]["type"])
-    return sorted(out, key=lambda r: r.written_at, reverse=True)
 
 
 # ---------- text: untrusted when stored and again when recalled ----------
@@ -283,7 +151,7 @@ async def remember(
             agent_version=CLOSE_AGENT_VERSION,
         )
     )
-    rows = _parse(await store.rows(approver.org_id, entity, namespace, f"{group}|"))
+    rows = parse_rows(await store.rows(approver.org_id, entity, namespace, f"{group}|"))
     for old in rows[KEEP:]:
         await store.delete(approver.org_id, entity, namespace, old.key)
 
@@ -310,7 +178,7 @@ async def earlier_for_entry(org_id: UUID, entity: str, period: str, pattern: Pat
         store = current()
         rejected: list[dict[str, Any]] = []
         out: dict[str, Any] = {}
-        for r in _parse(await store.rows(org_id, entity, REJECTION, f"{pattern.kind}|")):
+        for r in parse_rows(await store.rows(org_id, entity, REJECTION, f"{pattern.kind}|")):
             d = Decision.model_validate(r.value)
             if d.period < period and d.accounts == pattern.accounts:
                 rejected.append(
@@ -329,7 +197,7 @@ async def earlier_for_entry(org_id: UUID, entity: str, period: str, pattern: Pat
             out["rejected_before"] = rejected[:SHOWN]
         approved = [
             r
-            for r in _parse(await store.rows(org_id, entity, APPROVAL, f"{pattern.key}|"))
+            for r in parse_rows(await store.rows(org_id, entity, APPROVAL, f"{pattern.key}|"))
             if Decision.model_validate(r.value).period < period
         ]
         if approved:
@@ -351,7 +219,7 @@ async def earlier_for_entry(org_id: UUID, entity: str, period: str, pattern: Pat
 async def earlier_explanations(org_id: UUID, entity: str, period: str, account: str) -> list[dict[str, Any]]:
     try:
         out = []
-        for r in _parse(await current().rows(org_id, entity, EXPLANATION, f"{account}|")):
+        for r in parse_rows(await current().rows(org_id, entity, EXPLANATION, f"{account}|")):
             x = Explanation.model_validate(r.value)
             if x.period < period and (text := clean(x.text)) != WITHHELD:
                 out.append(
@@ -372,7 +240,7 @@ def _admin(principal: Principal) -> None:
 async def list_memory(principal: Principal, entity: str | None = None) -> list[Row]:
     """Every readable row of the caller's organization, newest first, with who wrote it, when, in which thread."""
     _admin(principal)
-    return _parse(await current().rows(principal.org_id, entity))
+    return parse_rows(await current().rows(principal.org_id, entity))
 
 
 async def forget(principal: Principal, entity: str | None = None) -> int:

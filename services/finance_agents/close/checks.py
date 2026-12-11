@@ -292,8 +292,10 @@ def closing_entry_lines(trial_balance: dict[str, int]) -> list[JournalLine]:
 
     Each such account is cleared by the opposite side of its signed balance (a credit-balance revenue account is
     debited, a debit-balance expense account credited). The balances sum to the year's net result: a profit is a net
-    credit, so retained earnings takes the matching credit; a loss takes a debit. Debits equal credits by
-    construction. Pure arithmetic over the trial balance AFTER the period's adjusting entries; no model touches it.
+    credit, so retained earnings takes the matching credit; a loss takes a debit; a break-even year (net zero) has no
+    retained-earnings line at all, so count the cleared accounts with `income_statement_balances`, never from the lines.
+    Debits equal credits by construction. Pure arithmetic over the trial balance AFTER the period's adjusting entries;
+    no model touches it.
     """
     lines: list[JournalLine] = []
     net = 0

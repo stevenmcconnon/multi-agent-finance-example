@@ -8,7 +8,7 @@ import logging
 from uuid import UUID
 
 import pytest
-from finance_agents.close import CLOSE_AGENT_VERSION, anomaly, cli, graph, runlog, versions
+from finance_agents.close import CLOSE_AGENT_VERSION, anomaly, cli, graph, runlog, service, versions, wiring
 from finance_agents.close import books as bk
 from finance_agents.close.ledger import MemoryLedger
 from finance_agents.close.tools import close_registry, demo_source
@@ -30,7 +30,7 @@ ALL = lambda: set(versions.VERSIONS)  # noqa: E731 the regression gate cleared e
 
 
 def setup(source=demo_source) -> None:
-    graph.configure(
+    wiring.configure(
         gateway=FakeGateway(),
         registry=close_registry(books=source, ledger=MemoryLedger()),
         checkpointer=MemorySaver(),
@@ -41,7 +41,7 @@ def setup(source=demo_source) -> None:
 @pytest.fixture(autouse=True)
 def reset():
     yield
-    graph.configure()
+    wiring.configure()
     versions.configure()
     runlog.configure()
     anomaly.configure()
@@ -157,14 +157,14 @@ def test_the_challenger_is_assignable_under_a_rollout_when_the_committed_baselin
 async def test_the_assignment_is_stored_and_the_decision_uses_it_after_the_table_changed():
     setup()
     pin("v2")
-    started = await graph.start_close(ALICE, ENTITY, PERIOD, "t-sticky")
-    assigned = (await graph._graph().aget_state(graph._config("t-sticky"))).values["release"]
+    started = await service.start_close(ALICE, ENTITY, PERIOD, "t-sticky")
+    assigned = (await graph._graph().aget_state(service._config("t-sticky"))).values["release"]
     assert assigned["version"] == "v2" and assigned["cohort"] == "challenger" and assigned["reason"] == "pinned"
     versions.configure(versions.Rollout(kill_switch=True), ALL)  # days later the table sends everyone to the control
-    done = await graph.decide(CAROL, "t-sticky", [e["id"] for e in started["package"]["entries"]])
+    done = await service.decide(CAROL, "t-sticky", [e["id"] for e in started["package"]["entries"]])
     assert done["report"]["release"] == assigned
     # a retried start is idempotent and does not ask the table again either
-    again = await graph.start_close(ALICE, ENTITY, PERIOD, "t-sticky")
+    again = await service.start_close(ALICE, ENTITY, PERIOD, "t-sticky")
     assert again["report"]["release"] == assigned
 
 
@@ -173,13 +173,13 @@ async def test_the_scorer_follows_the_version_and_a_set_environment_value_still_
     for version in ("v1", "v2"):
         setup()
         pin(version)
-        out = await graph.start_close(ALICE, ENTITY, PERIOD, f"t-{version}")
+        out = await service.start_close(ALICE, ENTITY, PERIOD, f"t-{version}")
         seen[version] = out["package"]["review"]["worth_a_look"]["scorer"]["name"]
     assert seen == {"v1": "isolation_forest", "v2": "baseline"}
     monkeypatch.setattr(settings, "hr_attention_scorer", "off")
     setup()
     pin("v2")
-    out = await graph.start_close(ALICE, ENTITY, PERIOD, "t-off")
+    out = await service.start_close(ALICE, ENTITY, PERIOD, "t-off")
     assert "worth_a_look" not in out["package"]["review"]
 
 
@@ -188,7 +188,7 @@ async def test_two_closes_of_different_versions_in_one_process_do_not_share_a_sc
     versions.configure(versions.Rollout(pins={str(ORG): "v2", str(OTHER): "v1"}), ALL)
     bob = ALICE.model_copy(update={"org_id": OTHER, "org_slug": "other"})
     a, b = await asyncio.gather(
-        graph.start_close(ALICE, ENTITY, PERIOD, "t-a"), graph.start_close(bob, ENTITY, PERIOD, "t-b")
+        service.start_close(ALICE, ENTITY, PERIOD, "t-a"), service.start_close(bob, ENTITY, PERIOD, "t-b")
     )
     names = [x["package"]["review"]["worth_a_look"]["scorer"]["name"] for x in (a, b)]
     assert names == ["baseline", "isolation_forest"]
@@ -203,8 +203,8 @@ async def test_the_root_span_names_the_version_and_cohort(monkeypatch):
     monkeypatch.setattr(otel, "_provider", provider)
     setup()
     pin("v2")
-    started = await graph.start_close(ALICE, ENTITY, PERIOD, "t-span")
-    await graph.decide(CAROL, "t-span", [e["id"] for e in started["package"]["entries"]])
+    started = await service.start_close(ALICE, ENTITY, PERIOD, "t-span")
+    await service.decide(CAROL, "t-span", [e["id"] for e in started["package"]["entries"]])
     for name in ("close.prepare", "close.decide"):
         span = next(s for s in exporter.get_finished_spans() if s.name == name)
         assert span.attributes["close.release_version"] == "v2"
@@ -214,7 +214,7 @@ async def test_the_root_span_names_the_version_and_cohort(monkeypatch):
 async def test_the_package_carries_the_release_the_run_was_assigned():
     setup()
     pin("v2")
-    out = await graph.start_close(ALICE, ENTITY, PERIOD, "t-pkg")
+    out = await service.start_close(ALICE, ENTITY, PERIOD, "t-pkg")
     assert out["package"]["release"] == {
         "version": "v2",
         "cohort": "challenger",
@@ -245,17 +245,18 @@ async def test_a_finished_close_leaves_one_record_with_no_memo_and_a_redacted_no
     runlog.configure(sink)
     pin("v2")
     ref = {"base": "demo", "mutations": [{"name": "add_bank_line", "memo": "recipe only"}]}
-    started = await graph.start_close(ALICE, ENTITY, PERIOD, "t-log", books_ref=ref)
+    started = await service.start_close(ALICE, ENTITY, PERIOD, "t-log", books_ref=ref)
     assert sink.records == []  # nothing is logged until the close finishes
-    entry = started["package"]["entries"][0]["id"]
-    await graph.decide(CAROL, "t-log", [], {entry: "ask jo@example.com or call 415-555-0134"})
+    entry, *others = (e["id"] for e in started["package"]["entries"])  # every entry must be decided
+    await service.decide(CAROL, "t-log", others, {entry: "ask jo@example.com or call 415-555-0134"})
     (rec,) = sink.records
     assert rec["record"] == "close_run" and rec["organization"] == str(ORG) and rec["entity"] == ENTITY
     assert rec["agent_version"] == CLOSE_AGENT_VERSION and rec["release"]["version"] == "v2"
     assert rec["input"]["books_ref"] == ref and rec["input"]["books_sha256"] == runlog.books_hash(_books_with(memo))
     assert rec["decision"]["rejected"] == {entry: "ask [redacted-email] or call [redacted-phone]"}
     assert rec["timings"]["decision_seconds"] >= 0
-    assert {e["status"] for e in rec["outcome"]["entries"]} == {"draft"}  # all rejected or undecided, none posted
+    by_id = {e["id"]: e["status"] for e in rec["outcome"]["entries"]}
+    assert by_id[entry] == "draft" and {by_id[i] for i in others} == {"posted"}  # the rejected one never posts
     text = json.dumps(rec)
     for secret in (memo, "4111", "jo@example.com", "J Smith"):
         assert secret not in text
@@ -268,9 +269,9 @@ async def test_a_sink_that_raises_does_not_fail_the_close(caplog):
 
     setup()
     runlog.configure(Broken())
-    started = await graph.start_close(ALICE, ENTITY, PERIOD, "t-broken")
+    started = await service.start_close(ALICE, ENTITY, PERIOD, "t-broken")
     with caplog.at_level(logging.WARNING):
-        done = await graph.decide(CAROL, "t-broken", [e["id"] for e in started["package"]["entries"]])
+        done = await service.decide(CAROL, "t-broken", [e["id"] for e in started["package"]["entries"]])
     assert done["status"] == "closed"
     assert "close run log write failed (OSError)" in caplog.text
 
@@ -279,8 +280,8 @@ async def test_no_sink_configured_writes_nothing(tmp_path, monkeypatch):
     monkeypatch.delenv("HR_CLOSE_RUN_LOG", raising=False)
     monkeypatch.chdir(tmp_path)
     setup()
-    started = await graph.start_close(ALICE, ENTITY, PERIOD, "t-none")
-    await graph.decide(CAROL, "t-none", [e["id"] for e in started["package"]["entries"]])
+    started = await service.start_close(ALICE, ENTITY, PERIOD, "t-none")
+    await service.decide(CAROL, "t-none", [e["id"] for e in started["package"]["entries"]])
     assert list(tmp_path.iterdir()) == []
 
 
@@ -288,8 +289,8 @@ async def test_the_file_sink_appends_json_lines(tmp_path, monkeypatch):
     path = tmp_path / "runs.jsonl"
     monkeypatch.setenv("HR_CLOSE_RUN_LOG", str(path))
     setup()
-    started = await graph.start_close(ALICE, ENTITY, PERIOD, "t-file")
-    await graph.decide(CAROL, "t-file", [e["id"] for e in started["package"]["entries"]])
+    started = await service.start_close(ALICE, ENTITY, PERIOD, "t-file")
+    await service.decide(CAROL, "t-file", [e["id"] for e in started["package"]["entries"]])
     (line,) = path.read_text().splitlines()
     assert json.loads(line)["release"]["version"] == "v1"
 

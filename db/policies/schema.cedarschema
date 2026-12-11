@@ -14,6 +14,9 @@
 //   tool:<name>              -> Org; read tools live under ReadTools, write/money tools under WriteTools
 //                              (the month-end close adds bank_reconciliation, subledger_tieout, flux_analysis,
 //                              score_anomalies, propose_journal_entry as read tools; post_journal_entry, close_period as write tools)
+//   tool:close_decide        -> Org; approving or rejecting a close package. Not a tool and in no group, so no
+//                              read or write grant covers it (spelled tool: because authz/entities.py admits only
+//                              retrieve, answer and tool:* actions).
 namespace FinanceAgents {
   entity Org = {
     "org": String,
@@ -93,6 +96,11 @@ namespace FinanceAgents {
     context: {}
   };
   action "tool:close_period" in [WriteTools] appliesTo {
+    principal: [User],
+    resource: [Org],
+    context: {}
+  };
+  action "tool:close_decide" appliesTo {
     principal: [User],
     resource: [Org],
     context: {}

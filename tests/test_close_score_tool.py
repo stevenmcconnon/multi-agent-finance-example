@@ -1,6 +1,6 @@
 """`score_anomalies`: the trained attention model as an agent tool. A read-only ranking; it changes no entry.
 
-All history is SYNTHETIC (close/anomaly_synthetic.py). The default scorer needs scikit-learn (the optional `ml`
+All history is SYNTHETIC (close/anomaly/synthetic.py). The default scorer needs scikit-learn (the optional `ml`
 extra), so the tests that need ranked items pin the dependency-free baseline through settings.
 """
 
@@ -11,10 +11,11 @@ import re
 from uuid import UUID
 
 import pytest
-from finance_agents.close import anomaly, graph
+from finance_agents.close import anomaly, service, wiring
 from finance_agents.close import books as bk
 from finance_agents.close.ledger import MemoryLedger
-from finance_agents.close.tools import ScoreInput, ScoreOutput, close_registry
+from finance_agents.close.tool_contracts import ScoreInput, ScoreOutput
+from finance_agents.close.tools import close_registry
 from finance_agents.config import settings
 from finance_agents.contracts import Principal, RiskLevel, ToolCall
 from finance_agents.gateway import FakeGateway
@@ -45,7 +46,7 @@ def baseline_scorer(monkeypatch):
     anomaly.configure()
     yield
     anomaly.configure()
-    graph.configure()
+    wiring.configure()
 
 
 def score(principal=ALICE, **extra):
@@ -93,7 +94,7 @@ async def test_off_or_missing_scikit_learn_degrades_to_no_score_with_a_note(monk
     off = ScoreOutput(**(await score()).output)
     assert off.items == [] and off.scorer is None and "switched off" in off.note
     monkeypatch.setattr(settings, "hr_attention_scorer", "isolation_forest")
-    monkeypatch.setattr(anomaly, "_isolation_forest", lambda: None)
+    monkeypatch.setattr(anomaly.model, "_isolation_forest", lambda: None)
     anomaly.configure()
     missing = ScoreOutput(**(await score()).output)
     assert missing.items == [] and missing.scorer is None and "scikit-learn" in missing.note
@@ -114,17 +115,17 @@ async def test_it_has_no_side_effects_the_ledger_books_and_package_are_unchanged
     def source(_p, _e, _per):
         return books
 
-    graph.configure(
+    wiring.configure(
         gateway=FakeGateway(),
         registry=close_registry(books=source, ledger=ledger),
         checkpointer=MemorySaver(),
         books=source,
     )
-    first = await graph.start_close(ALICE, "acme-us", "2026-11", "a")
+    first = await service.start_close(ALICE, "acme-us", "2026-11", "a")
     drafts = await ledger.entries(CAROL, "t", "acme-us", "2026-11")
-    res = await run_tool(ALICE, ToolCall(tool="score_anomalies", arguments=ARGS), "a", graph._reg())
+    res = await run_tool(ALICE, ToolCall(tool="score_anomalies", arguments=ARGS), "a", wiring._reg())
     assert res.ok
-    second = await graph.start_close(ALICE, "acme-us", "2026-11", "b")
+    second = await service.start_close(ALICE, "acme-us", "2026-11", "b")
     assert await ledger.entries(CAROL, "t", "acme-us", "2026-11") == drafts
     assert books.model_dump_json() == before
     assert json.dumps(first["package"], sort_keys=True) == json.dumps(second["package"], sort_keys=True)

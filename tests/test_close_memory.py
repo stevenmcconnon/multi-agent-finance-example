@@ -1,4 +1,4 @@
-"""Close memory (close/memory.py): what a controller decided in earlier closes comes back as labels and quoted context.
+"""Close memory (close/memory/): what a controller decided in earlier closes comes back as labels and quoted context.
 It informs and never decides: the package minus its memory fields is the same with memory empty, full or failing.
 Offline: in-memory store, offline model stub, no database."""
 
@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -18,15 +19,16 @@ from uuid import UUID
 import pytest
 from finance_agents import db
 from finance_agents.authz import audit
-from finance_agents.close import CLOSE_AGENT_VERSION, anomaly, graph, memory, team
+from finance_agents.close import CLOSE_AGENT_VERSION, agents, anomaly, memory, presentation, service, wiring
 from finance_agents.close.ledger import MemoryLedger
 from finance_agents.close.tools import close_registry
 from finance_agents.config import settings
 from finance_agents.contracts import Principal
+from finance_agents.filing_assistant.citations import _CITE
 from finance_agents.gateway import FakeGateway
 from langgraph.checkpoint.memory import MemorySaver
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evals" / "suites"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evals" / "close"))
 from close_books import build  # noqa: E402  the scenario builder the evals use
 
 ORG, OTHER = UUID("00000000-0000-0000-0000-000000000001"), UUID("00000000-0000-0000-0000-000000000002")
@@ -50,18 +52,18 @@ def fresh(monkeypatch):
 
     monkeypatch.setattr(audit, "AUDIT_SINK", sink)
     yield rows
-    graph.configure()
+    wiring.configure()
     anomaly.configure()
     memory.configure()
 
 
 def test_graph_configure_sets_and_resets_the_memory_store():
     mine = memory.InMemoryMemory()
-    graph.configure(memory=mine)
+    wiring.configure(memory=mine)
     assert memory.current() is mine
-    graph.configure(gateway=FakeGateway())  # wiring a close does not swap the store a sandbox chose
+    wiring.configure(gateway=FakeGateway())  # wiring a close does not swap the store a sandbox chose
     assert memory.current() is mine
-    graph.configure()  # a bare reset puts everything back, memory included
+    wiring.configure()  # a bare reset puts everything back, memory included
     assert memory.current() is not mine
 
 
@@ -95,18 +97,18 @@ async def close(
     """The package at approval, and the report after the controller approves every entry except those in `reject`
     (entry source prefix -> note)."""
     source = lambda _p, _e, _per: build({"base": "clean", "mutations": muts})  # noqa: E731
-    graph.configure(
+    wiring.configure(
         gateway=FakeGateway(),
         registry=close_registry(books=source, ledger=MemoryLedger()),
         checkpointer=MemorySaver(),
         books=source,
     )
-    started = await graph.start_close(preparer, "acme-us", period, thread)
+    started = await service.start_close(preparer, "acme-us", period, thread)
     package = started["package"]
     if not decide:
         return package, None
     rejected = {e["id"]: n for e in package["entries"] for p, n in (reject or {}).items() if e["source"].startswith(p)}
-    done = await graph.decide(
+    done = await service.decide(
         approver, thread, [e["id"] for e in package["entries"] if e["id"] not in rejected], rejected
     )
     return package, done
@@ -188,24 +190,24 @@ async def test_a_pattern_approved_many_times_is_a_label_never_an_approval():
     invoice = next(e for e in package["entries"] if e["source"].startswith("unposted_invoice"))
     assert invoice[FIELD]["approved_before"]["or_more"] and "or more" in invoice[FIELD]["approved_before"]["label"]
     assert all(e["status"] == "draft" for e in package["entries"])  # nothing is posted before a person decides
-    assert (await graph.status(CAROL, "gate"))["status"] == "awaiting_approval"
+    assert (await service.status(CAROL, "gate"))["status"] == "awaiting_approval"
 
 
 # ---------- explanations: evidence text that meets the same gate ----------
 async def test_an_accepted_explanation_comes_back_masked_and_cannot_widen_the_number_gate():
     await close(month(3_500, "INV-1", variance=True), "2026-09", "e1")  # approved in full: the explanation is kept
     (row,) = [r for r in await memory.list_memory(CAROL) if r.namespace == memory.EXPLANATION]
-    assert row.key == "6100|2026-09" and not team._numbers(row.value["text"])  # no figure survives the mask
+    assert row.key == "6100|2026-09" and not presentation._numbers(row.value["text"])  # no figure survives the mask
     assert "[earlier figure]" in row.value["text"] and "[1]" not in row.value["text"]
 
     package, _ = await close(month(3_900, "INV-2", variance=True), "2026-11", "e2", decide=False)
     (c,) = [c for c in package["commentary"] if c["account"] == "6100"]
     (quote,) = c[FIELD]
-    assert quote["period"] == "2026-09" and quote["decided_by"] == "carol" and not team._numbers(quote["text"])
+    assert quote["period"] == "2026-09" and quote["decided_by"] == "carol" and not presentation._numbers(quote["text"])
     assert c["grounded"]
     # the evidence line adds no digit: every figure in the final text is still one of this month's computed figures
     evidence = " ".join(x["snippet"] for x in c["citations"] if x["snippet"])
-    assert team._numbers(team._CITE.sub("", c["text"])) <= team._numbers(evidence + " 2026-11")
+    assert presentation._numbers(_CITE.sub("", c["text"])) <= presentation._numbers(evidence + " 2026-11")
     assert all(f["kind"] != "variance" for f in package["needs_a_person"])  # still explained, as it is without memory
 
 
@@ -231,7 +233,7 @@ async def test_notes_are_redacted_and_injection_withheld_before_they_are_stored_
             key="bank_fee||1000+6900|2026-07|x",
             value={**json.loads(stored)[0], "period": "2026-07", "note": plain},
             written_by="carol",
-            written_at=memory.datetime.now(memory.UTC),
+            written_at=datetime.now(UTC),
             thread_id="t",
             agent_version="v",
         )
@@ -252,8 +254,9 @@ async def test_a_note_that_reads_like_a_rule_is_remembered_as_a_note_and_changes
 
 
 async def test_nothing_is_written_unless_a_controller_decided():
-    # the preparer's own decision (carol prepares and approves: the ledger refuses, memory learns nothing)
-    await close(month(3_500, "INV-1"), "2026-10", "p1", preparer=CAROL, approver=CAROL, reject={"bank_fee": NOTE})
+    # the preparer's own decision (carol prepares and decides: refused before the graph resumes, memory learns nothing)
+    with pytest.raises(service.DecisionRefused):
+        await close(month(3_500, "INV-1"), "2026-10", "p1", preparer=CAROL, approver=CAROL, reject={"bank_fee": NOTE})
     assert await memory.list_memory(CAROL) == []
     # an analyst is not a controller, and the model has no door to memory
     with pytest.raises(PermissionError):
@@ -279,10 +282,13 @@ async def test_nothing_is_written_unless_a_controller_decided():
             memory.Explanation(period="2026-10", account="6100", name="n", text="t"),
         )
     assert not [n for n in close_registry().names() if "memory" in n]  # no tool lets a model read or write memory
-    body = ast.parse((Path(team.__file__)).read_text())
+    team_files = (
+        Path(agents.__file__).parent / f"{name}.py" for name in ("analyst", "preparer", "reconciler", "reviewer")
+    )
     names = {
         n.attr
-        for n in ast.walk(body)
+        for path in team_files
+        for n in ast.walk(ast.parse(path.read_text()))
         if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "memory"
     }
     assert names <= {"earlier_for_entry", "earlier_explanations", "pattern_of"}, names  # the team only reads
@@ -349,9 +355,9 @@ async def test_an_unreadable_row_is_skipped_with_a_warning_and_the_close_goes_on
 
 # ---------- the Postgres adapter ----------
 def test_every_statement_filters_on_the_organization():
-    for sql in (memory._ROWS_SQL, memory._DELETE_SQL, memory._ERASE_SQL):
+    for sql in (memory.store._ROWS_SQL, memory.store._DELETE_SQL, memory.store._ERASE_SQL):
         assert "org_id = %(org_id)s" in sql
-    assert "org_id" in memory._PUT_SQL and "ON CONFLICT (org_id, entity, namespace, key)" in memory._PUT_SQL
+    assert "org_id" in memory.store._PUT_SQL and "ON CONFLICT (org_id, entity, namespace, key)" in memory.store._PUT_SQL
     migration = (Path(__file__).resolve().parents[1] / "db" / "migrations" / "0003_close_memory.sql").read_text()
     assert "PRIMARY KEY (org_id, entity, namespace, key)" in migration and "org_id uuid NOT NULL" in migration
 
@@ -381,7 +387,7 @@ async def test_the_postgres_adapter_passes_the_organization_to_every_statement(m
             key="k",
             value={},
             written_by="carol",
-            written_at=memory.datetime.now(memory.UTC),
+            written_at=datetime.now(UTC),
             thread_id="t",
             agent_version="v",
         )  # fmt: skip
@@ -391,7 +397,7 @@ async def test_the_postgres_adapter_passes_the_organization_to_every_statement(m
 
 # ---------- pinned conventions ----------
 def test_conventions_that_would_drift_are_pinned():
-    assert memory.WITHHELD == team.WITHHELD
+    assert memory.WITHHELD == presentation.WITHHELD
     cedar = (Path(__file__).resolve().parents[1] / "db" / "policies" / "tools.cedar").read_text()
     assert f'principal.roles.contains("{memory.CONTROLLER_ROLE}")' in cedar.split("write_tools_admin")[1]
 

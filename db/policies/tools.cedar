@@ -21,12 +21,26 @@ permit (
   principal.roles.containsAny(["analyst", "admin"])
 };
 
-// Write / money tools need admin. HITL approval and second-model verification
-// are enforced by the harness on top of this decision, never instead of it.
+// Write / money tools need admin. Money also needs a person's approval (human in the loop) and the
+// domain's own deterministic validation (the ledger's double-entry and separation-of-duties checks),
+// on top of this decision, never instead of it.
 @id("write_tools_admin")
 permit (
   principal is FinanceAgents::User,
   action in FinanceAgents::Action::"WriteTools",
+  resource is FinanceAgents::Org
+) when {
+  resource.org == principal.org &&
+  principal.roles.contains("admin")
+};
+
+// Deciding a close package (approve or reject its entries) is its own action, admin only, asked by
+// close/service.py `decide` before the approval is resumed. A rejection is a decision too: it ends the run.
+// The graph also refuses the package's preparer; Cedar's request has no context to hold that rule.
+@id("close_decide_admin")
+permit (
+  principal is FinanceAgents::User,
+  action == FinanceAgents::Action::"tool:close_decide",
   resource is FinanceAgents::Org
 ) when {
   resource.org == principal.org &&

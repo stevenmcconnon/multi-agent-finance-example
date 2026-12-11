@@ -7,7 +7,7 @@ import json
 from uuid import UUID
 
 import pytest
-from finance_agents.close import CLOSE_AGENT_VERSION, anomaly, checks, graph
+from finance_agents.close import CLOSE_AGENT_VERSION, anomaly, checks, service, wiring
 from finance_agents.close import books as bk
 from finance_agents.close.ledger import MemoryLedger
 from finance_agents.close.tools import close_registry
@@ -27,7 +27,7 @@ def reset(monkeypatch):
     monkeypatch.setattr(settings, "hr_attention_scorer", "baseline")
     anomaly.configure()
     yield
-    graph.configure()
+    wiring.configure()
     anomaly.configure()
 
 
@@ -38,14 +38,14 @@ async def run(thread: str, change=None) -> tuple[dict, dict]:
             change(b)
         return b
 
-    graph.configure(
+    wiring.configure(
         gateway=FakeGateway(),
         registry=close_registry(books=source, ledger=MemoryLedger()),
         checkpointer=MemorySaver(),
         books=source,
     )
-    started = await graph.start_close(ALICE, "acme-us", "2026-11", thread)
-    done = await graph.decide(CAROL, thread, [e["id"] for e in started["package"]["entries"]])
+    started = await service.start_close(ALICE, "acme-us", "2026-11", thread)
+    done = await service.decide(CAROL, thread, [e["id"] for e in started["package"]["entries"]])
     return started["package"], done["report"]
 
 
@@ -143,7 +143,7 @@ def test_the_demo_prints_worth_a_look_as_a_suggestion_with_reasons_and_the_histo
 
 def test_the_demo_block_says_why_when_there_is_no_score(monkeypatch):
     monkeypatch.setattr(settings, "hr_attention_scorer", "isolation_forest")
-    monkeypatch.setattr(anomaly, "_isolation_forest", lambda: None)
+    monkeypatch.setattr(anomaly.model, "_isolation_forest", lambda: None)
     anomaly.configure()
     out = _cli_output()
     assert "no score: isolation_forest needs scikit-learn" in " ".join(out.split()) and "STATUS: closed" in out

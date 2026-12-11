@@ -1,4 +1,8 @@
-"""Temporal: MonthEndCloseWorkflow(entity, period, preparer) owns the close calendar around the LangGraph close.
+"""The web route `/close` (api/routes/close.py) calls close/service.py directly and never invokes this workflow;
+the intended integration point is those API handlers, which would `start()` this workflow and send the
+`approve` signal instead.
+
+Temporal: MonthEndCloseWorkflow(entity, period, preparer) owns the close calendar around the LangGraph close.
 
 The graph (close/graph.py) reasons inside one step and holds the in-process approval interrupt. This workflow owns
 what spans days: the wait for the approver, the escalation when nobody answers, and retries of each activity
@@ -7,20 +11,22 @@ what spans days: the wait for the approver, the escalation when nobody answers, 
   prepare activity -> start_close: reconcile, draft, review; stops at the approval interrupt
   wait for the `approve` signal; no answer within the timeout -> escalate activity, keep waiting;
       after MAX escalations -> escalate once more as final and finish `expired`
-  decide activity -> graph.decide: posts as the approver, closes the period when every entry posted
+  decide activity -> service.decide: posts as the approver, closes the period when every entry posted
 
 Workflow inputs hold ids only (user id and org id), never a token or a full claim set. Activity results hold the close
 package and report (entries, accounts and amounts), so Temporal history is as sensitive as the books. Each activity
 rebuilds the Principal when it runs, so an approver whose role was revoked while the workflow slept is refused at
-approval time.
+approval time. A decision the graph refuses (close/service.py `DecisionRefused`: an approver without the admin role, the
+preparer, a malformed or partial decision) is not retried and leaves the approval pending, as an unknown approver does.
 
 In production: only an authenticated API door sends `approve`, setting `approver_id` from the verified token.
 In this demo: the tests send any id, because no such door exists yet.
 
 In production: the Principal comes from the identity provider's directory (Cognito groups and the roles table, as
     harness/identity.py reads them), and the graph checkpointer is AsyncPostgresSaver so any worker can resume.
-In this demo: the three seeded identities in close/cli.py (`DIRECTORY`) and the graph's in-process MemorySaver, because
-    the close must run with the database down. Prepare and decide therefore need the same worker process.
+In this demo: the three seeded identities in close/cli.py (`DIRECTORY`) and the graph's in-process MemorySaver (no
+    worker calls `wiring.startup()`), because the close must run with the database down. Prepare and decide therefore
+    need the same worker process.
 """
 
 from __future__ import annotations
@@ -42,7 +48,7 @@ with workflow.unsafe.imports_passed_through():
 
     # full dotted imports: `from . import x` re-executes x inside the sandbox instead of passing it through
     import finance_agents.close.cli as cli
-    import finance_agents.close.graph as graph
+    import finance_agents.close.service as service
     from finance_agents.contracts import Principal
     from finance_agents.observability import metrics
 
@@ -53,7 +59,7 @@ RETRY = RetryPolicy(
     initial_interval=timedelta(seconds=5),
     backoff_coefficient=2.0,
     maximum_interval=timedelta(minutes=5),
-    non_retryable_error_types=["PermissionError", "LookupError", "UnknownPrincipal"],
+    non_retryable_error_types=["PermissionError", "LookupError", "UnknownPrincipal", "DecisionRefused"],
 )
 # shortcut: the seeded identities stand in for a directory lookup; replace `DIRECTORY` with the identity provider
 # when the close runs against real users.
@@ -107,7 +113,7 @@ def _principal(user_id: str, org_id: str) -> Principal:
 async def prepare(inp: CloseInput) -> dict[str, Any]:
     """Run the graph to its approval interrupt (or to a terminal status). The thread id is the workflow id."""
     who = _principal(inp.preparer_id, inp.org_id)
-    return await graph.start_close(who, inp.entity, inp.period, workflow_id(inp.org_id, inp.entity, inp.period))
+    return await service.start_close(who, inp.entity, inp.period, workflow_id(inp.org_id, inp.entity, inp.period))
 
 
 @activity.defn
@@ -121,9 +127,9 @@ async def decide(inp: CloseInput, sig: ApprovalSignal, waited_seconds: float) ->
     approver = _principal(sig.approver_id, inp.org_id)
     thread = workflow_id(inp.org_id, inp.entity, inp.period)
     try:
-        return await graph.decide(approver, thread, sig.approved, sig.rejected, waited_seconds=waited_seconds)
+        return await service.decide(approver, thread, sig.approved, sig.rejected, waited_seconds=waited_seconds)
     except LookupError:
-        return await graph.status(approver, thread)
+        return await service.status(approver, thread)
 
 
 @activity.defn

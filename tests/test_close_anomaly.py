@@ -1,6 +1,6 @@
 """Attention ranking: it orders a controller's look and changes nothing else.
 
-All history here is SYNTHETIC (close/anomaly_synthetic.py, seeded). The floors in the evaluation test are loose on
+All history here is SYNTHETIC (close/anomaly/synthetic.py, seeded). The floors in the evaluation test are loose on
 purpose: they catch a broken scorer, they are not a performance claim. The measured table is printed (pytest -s).
 """
 
@@ -13,10 +13,10 @@ from datetime import date
 from uuid import UUID
 
 import pytest
-from finance_agents.close import anomaly, graph
+from finance_agents.close import anomaly, service, wiring
 from finance_agents.close import books as bk
-from finance_agents.close.anomaly import Line, by_attention, fit, strip_attention, usd
-from finance_agents.close.anomaly_synthetic import K, demo_history, evaluate, generate, table
+from finance_agents.close.anomaly import Line, by_attention, fit, model, strip_attention, usd
+from finance_agents.close.anomaly.synthetic import K, demo_history, evaluate, generate, table
 from finance_agents.close.ledger import MemoryLedger
 from finance_agents.close.tools import close_registry
 from finance_agents.config import settings
@@ -28,7 +28,7 @@ ORG = UUID("00000000-0000-0000-0000-000000000001")
 ALICE = Principal(user_id="alice", org_id=ORG, org_slug="acme", groups=["finance", "analysts"], roles=["analyst"])
 CAROL = Principal(user_id="carol", org_id=ORG, org_slug="acme", groups=[], roles=["admin"])
 SEEDS = range(10)
-HAS_SKLEARN = anomaly._isolation_forest() is not None
+HAS_SKLEARN = model._isolation_forest() is not None
 needs_sklearn = pytest.mark.skipif(not HAS_SKLEARN, reason="the optional `ml` extra is not installed")
 
 
@@ -37,7 +37,7 @@ def reset(monkeypatch):
     monkeypatch.setattr(settings, "hr_attention_scorer", "")  # the default
     anomaly.configure()
     yield
-    graph.configure()
+    wiring.configure()
     anomaly.configure()
 
 
@@ -88,8 +88,8 @@ def test_the_run_is_reproducible_and_names_what_it_was_fitted_on():
 
 
 def test_no_model_is_ever_loaded_from_disk():
-    for name in ("anomaly.py", "anomaly_synthetic.py"):
-        source = (__import__("pathlib").Path(anomaly.__file__).parent / name).read_text()
+    for path in __import__("pathlib").Path(anomaly.__file__).parent.glob("*.py"):
+        source = path.read_text()
         assert not any(w in source for w in ("import pickle", "import joblib", "import dill", "torch.load"))
 
 
@@ -140,14 +140,14 @@ async def run_close(thread: str, change=None) -> tuple[dict, dict]:
             change(b)
         return b
 
-    graph.configure(
+    wiring.configure(
         gateway=FakeGateway(),
         registry=close_registry(books=source, ledger=MemoryLedger()),
         checkpointer=MemorySaver(),
         books=source,
     )
-    started = await graph.start_close(ALICE, "acme-us", "2026-11", thread)
-    done = await graph.decide(CAROL, thread, [e["id"] for e in started["package"]["entries"]])
+    started = await service.start_close(ALICE, "acme-us", "2026-11", thread)
+    done = await service.decide(CAROL, thread, [e["id"] for e in started["package"]["entries"]])
     return started["package"], done["report"]
 
 

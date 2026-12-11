@@ -1,4 +1,6 @@
-"""`uv run python -m finance_agents.close run`: one full month-end close, offline, printed for a person to read.
+"""`uv run python -m finance_agents.close run [--period YYYY-MM]`: one full month-end close, offline, printed for a
+person to read; `periods` lists the months there are books for (close/demo_data.py). A year-end whose first approval
+posts adjusting entries is run a second time for the closing entry (close/year_end.py).
 
 In production: a Principal is built only from a verified token (harness/identity.py).
 In this demo: the three seeded identities are built in code, because the demo runs with the database down.
@@ -22,11 +24,13 @@ from ..contracts import Principal
 from ..harness import runner
 from ..observability.langsmith_tracing import setup_langsmith
 from ..observability.otel import setup_tracing
-from . import graph
-from .team import usd
+from . import service
+from .demo_data import listing
+from .presentation import usd
 
 app = typer.Typer(no_args_is_help=True, help="Month-end close demo")
 ORG = UUID("00000000-0000-0000-0000-000000000001")  # acme (db/migrations/0002_seed_dev.sql)
+ENTITY, PERIOD = "acme-us", "2026-11"
 PEOPLE = {
     "alice": Principal(user_id="alice", org_id=ORG, org_slug="acme", groups=["finance", "analysts"], roles=["analyst"]),
     "bob": Principal(user_id="bob", org_id=ORG, org_slug="acme", groups=["engineering"], roles=["viewer"]),
@@ -60,6 +64,8 @@ def _print_worth_a_look(w: dict[str, Any]) -> None:
 
 def _print_package(p: dict[str, Any]) -> None:
     _echo(f"CLOSE PACKAGE {p['entity']} {p['period']}, prepared by {p['prepared_by']}")
+    if (source := p.get("books_source")) and source["kind"] == "generated":  # synthetic books say so
+        _echo(source["note"])
     _echo()
     _echo(f"Entries proposed ({len(p['entries'])})")
     for e in p["entries"]:
@@ -112,8 +118,10 @@ def _print_report(r: dict[str, Any]) -> None:
             _echo(f"error: {err}", 2)
 
 
-async def _run(preparer: str, approver: str, approve: str, reject: list[str]) -> None:
-    out = await graph.start_close(PEOPLE[preparer], "acme-us", "2026-11", "demo-close")
+async def _close_once(
+    preparer: str, approver: str, approve: str, reject: list[str], period: str, thread: str
+) -> dict[str, Any]:
+    out = await service.start_close(PEOPLE[preparer], ENTITY, period, thread)
     if out["status"] == "awaiting_approval":
         package = out["package"]
         _print_package(package)
@@ -122,11 +130,26 @@ async def _run(preparer: str, approver: str, approve: str, reject: list[str]) ->
         wanted = ids if approve == "all" else [] if approve == "none" else approve.split(",")
         _echo()
         _echo(f"{approver} decides: approve {len(wanted)}, reject {len(rejected)}")
-        out = await graph.decide(PEOPLE[approver], "demo-close", wanted, rejected)
+        try:
+            out = await service.decide(PEOPLE[approver], thread, wanted, rejected)
+        except service.DecisionRefused as refusal:  # e.g. the preparer deciding; the package is still waiting
+            _echo(f"Refused: {refusal}", 2)
+            raise typer.Exit(1) from None
         _echo()
     _print_report(out["report"])
     if trace_id := out.get("trace_id"):  # find the run in Phoenix or the collector (docs/CLOSE.md, Monitoring)
         _echo(f"Trace: {trace_id}")
+    return out
+
+
+async def _run(preparer: str, approver: str, approve: str, reject: list[str], period: str = PERIOD) -> None:
+    thread = "demo-close" if period == PERIOD else f"demo-close-{period}"
+    out = await _close_once(preparer, approver, approve, reject, period, thread)
+    if "year_end_closing_required" in out["report"]["reason"] and approve == "all" and not reject:
+        _echo()
+        _echo("The adjusting entries are posted; the year closes on a second run, which proposes the closing entry.")
+        _echo()
+        await _close_once(preparer, approver, approve, reject, period, f"{thread}-closing")
 
 
 @app.callback()
@@ -138,9 +161,12 @@ def main() -> None:
 def run(
     preparer: Annotated[str, typer.Option(help="alice | bob | carol")] = "alice",
     approver: Annotated[str, typer.Option(help="alice | bob | carol")] = "carol",
-    approve: Annotated[str, typer.Option(help="all | none | <entry id>,<entry id>")] = "all",
+    approve: Annotated[
+        str, typer.Option(help="all | none | <entry id>,<entry id>; every other entry needs --reject")
+    ] = "all",
     reject: Annotated[list[str] | None, typer.Option(help="<entry id>=<note>, repeatable")] = None,
     trace: Annotated[bool, typer.Option(help="export the trace to the collector and Phoenix (docker compose)")] = False,
+    period: Annotated[str, typer.Option(help="YYYY-MM; `periods` lists the committed months")] = PERIOD,
 ) -> None:
     async def sink(*_: Any) -> None:
         return None
@@ -151,4 +177,16 @@ def run(
         setup_langsmith(private=True)
     runner.IDEMPOTENCY = {}
     typer.echo("offline: audit and idempotency are in memory")
-    asyncio.run(_run(preparer, approver, approve, reject or []))
+    asyncio.run(_run(preparer, approver, approve, reject or [], period))
+
+
+@app.command()
+def periods() -> None:
+    """The months there are books for: the committed ones, and the range any other month is generated in."""
+    found = listing(PEOPLE["alice"])
+    for e in found["entities"]:
+        _echo(e["entity"])
+        for p in e["periods"]:
+            _echo(f"- {p['period']}  {p['label']}: {p['note']}", 2)
+    g = found["generate"]
+    _echo(f"Any other month from {g['from']} to {g['to']}: synthetic books generated from a fixed seed.")

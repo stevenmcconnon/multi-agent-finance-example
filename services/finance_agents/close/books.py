@@ -8,7 +8,7 @@ In production: these records come from the accounting system's API (general ledg
 In this demo: one pinned month for one entity, built in code, because the close must run with the stack down
     and its planted exceptions must be the same on every machine.
 
-The planted exceptions in `demo_books()` (the answer key is evals/datasets/close_scenarios.jsonl):
+The planted exceptions in `demo_books()` (the answer key is evals/close/datasets/close_scenarios.jsonl):
   bank fee           $35.00 on the statement, not in the books          -> journal entry
   outstanding check  CHK-302 $1,200.00 in the books, not yet cleared    -> timing, no entry
   deposit in transit DEP-103 $4,500.00 in the books on the last day     -> timing, no entry

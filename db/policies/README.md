@@ -14,7 +14,7 @@ The Cedar policies that decide who may do what. Cedar is Amazon's policy languag
 
 - `User` carries `org`, `uid`, `groups`, `roles` (viewer, analyst, admin) and `acl_ids` (`user:<uid>` plus `group:<name>`), because Cedar has no `map()`.
 - `Document` carries `org` and `readers`. `Org` is the resource for org-wide actions.
-- Actions: `retrieve`, `answer`; `tool:search_documents`; `tool:facts_sql` and `tool:calculator` (in `ReadTools`); `tool:create_ticket` (in `WriteTools`).
+- Actions: `retrieve`, `answer`; `tool:search_documents`; `tool:facts_sql` and `tool:calculator` (in `ReadTools`); `tool:create_ticket` (in `WriteTools`); the close's read and write tools; `tool:close_decide` (deciding a close package, in no group).
 
 ## Which policy grants what
 
@@ -25,6 +25,7 @@ The Cedar policies that decide who may do what. Cedar is Amazon's policy languag
 | `search_tool_any_role` | `tool:search_documents`, any role. |
 | `read_tools_analyst_or_admin` | Read tools for analyst or admin. |
 | `write_tools_admin` | Write tools for admin only. |
+| `close_decide_admin` | Approving or rejecting a close package, admin only (the graph also refuses the preparer). |
 | `cross_org_forbid` | Always denies a resource from another org. |
 
 ## How it is used

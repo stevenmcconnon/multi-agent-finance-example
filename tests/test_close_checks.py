@@ -197,9 +197,9 @@ async def test_propose_and_close_refuse_by_ledger_code():
 
 # ---------- I, J: one usd, and the policy access list ----------
 def test_cli_uses_the_team_usd():
-    from finance_agents.close import cli, team
+    from finance_agents.close import cli, presentation
 
-    assert cli.usd is team.usd
+    assert cli.usd is presentation.usd
 
 
 async def test_policy_retriever_returns_nothing_outside_its_readers():

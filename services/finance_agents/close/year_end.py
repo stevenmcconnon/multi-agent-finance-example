@@ -8,8 +8,22 @@ year and its effect cannot be undone, so it is a SECOND approval, after the adju
          approves, the adjusting entries post, and `close_period` is refused (`year_end_closing_required`): the
          year is not closed until its income and expense balances are.
   run 2  the same period, a new thread. Every adjusting entry comes back already posted (an entry's id is a hash of its
-         content), so none is left to draft; `YearEnd.propose` computes the closing entry from the trial balance after
-         them, drafts it, and the controller approves it as its own package. Then `close_period` is allowed.
+         content), so none is left to draft: they are carried as `posted_earlier`, calculation history the controller
+         sees and never approves again. `YearEnd.propose` computes the closing entry from the trial balance after them,
+         drafts it, and the controller approves it as its own package. Then `close_period` is allowed.
+
+  step     package `entries` (decided)  `posted_earlier` (read-only)  ledger after the step: entry status, period
+  run 1    the adjusting drafts         none                          adjusting entries: draft; period open
+  approve                                                             adjusting: draft -> posted; `close_period`
+                                                                      refused (year_end_closing_required): open
+  run 2    the closing entry only       the adjusting entries         adjusting: posted, unchanged (proposing them
+                                        from run 1                    again returns them posted); closing: draft
+  approve                                                             closing: draft -> posted; `close_period`
+                                                                      allowed: the period and the year are closed
+
+A month with no adjusting entry (clean books) skips run 1: its first run proposes the closing entry. Each decision must
+answer every entry of its package (close/service.py `decision_problem`); a package with no entries is confirmed with
+an empty decision.
 
 The preparer still cannot approve it (the ledger refuses), and the model writes none of it: the lines come from
 `checks.closing_entry_lines`. Nothing here runs in a month that is not the fiscal year-end.
@@ -27,8 +41,9 @@ from typing import Any, ClassVar
 
 from ..harness.registry import ToolRegistry
 from . import checks
+from .agents.plumbing import _args, _call, _principal
 from .checks import JournalEntry
-from .team import Finding, Kind, _args, _call, _entry_dict, _principal, usd
+from .presentation import Finding, Kind, _entry_dict, usd
 from .tools import BooksSource
 
 CLOSING = "year_end_closing"  # the finding kind, and the prefix of the entry's `source`
@@ -56,12 +71,12 @@ class YearEnd:
 
         if any(f["level"] == "blocker" for f in state.get("findings", [])):
             return {}  # the graph reports it; no closing entry is proposed with a blocker open
-        entries = state.get("entries", [])
-        if drafts := [e["id"] for e in entries if e["status"] != "posted"]:
+        if drafts := state.get("entries", []):  # the Preparer files entries posted earlier under `posted_earlier`
             return note(
                 "held", f"adjusting entries still drafts: {len(drafts)}; post them, then close the period again"
             )
-        adjusted = checks.apply_entries(books.trial_balance, [JournalEntry(**e) for e in entries])
+        earlier = state.get("posted_earlier", [])
+        adjusted = checks.apply_entries(books.trial_balance, [JournalEntry(**e) for e in earlier])
         lines = checks.closing_entry_lines(adjusted)
         if not lines:
             return note("none", "no income or expense balance is left to close")
@@ -83,7 +98,14 @@ class YearEnd:
                     ).model_dump(mode="json")
                 ]
             }
-        net = sum(checks.income_statement_balances(adjusted).values())  # signed: a credit (profit) is negative
+        # Counted directly: a break-even year has no retained-earnings line, so len(lines) - 1 would miss an account.
+        balances = checks.income_statement_balances(adjusted)
+        net = sum(balances.values())  # signed: a credit (profit) is negative
+        result = (
+            f"{usd(abs(net))} {'profit' if net < 0 else 'loss'} goes to retained earnings"
+            if net
+            else "the year is break-even, so nothing goes to retained earnings"
+        )
         memo = f"Close {state['period'][:4]} income and expense accounts to retained earnings"
         body = _entry_dict(memo, source, lines)
         finding = Finding(
@@ -92,9 +114,8 @@ class YearEnd:
             treatment="entry",
             level="confirm",
             amount_cents=sum(x.debit_cents for x in lines),
-            summary=f"Close the year: {len(lines) - 1} income and expense accounts are cleared and "
-            f"{usd(abs(net))} {'profit' if net < 0 else 'loss'} goes to retained earnings.",
-            evidence={"source": "general_ledger_year_to_date", "net_result_cents": net, "accounts": len(lines) - 1},
+            summary=f"Close the year: {len(balances)} income and expense accounts are cleared and {result}.",
+            evidence={"source": "general_ledger_year_to_date", "net_result_cents": net, "accounts": len(balances)},
             entry=body,
         )
         res = await _call(self.registry, principal, state, "propose_journal_entry", {**_args(state), **body})
@@ -109,9 +130,12 @@ class YearEnd:
                 }
             )
             return {"findings": [finding.model_dump(mode="json")]}
+        # Posted by an earlier run whose close_period then failed: history, nothing left to decide.
+        if res.output["status"] == "posted":
+            return {"posted_earlier": [*earlier, res.output], **note("posted", "the closing entry is already posted")}
         return {
             "findings": [finding.model_dump(mode="json")],
-            "entries": [*entries, res.output],
+            "entries": [res.output],
             **note(
                 "proposed", "the adjusting entries are posted; this entry closes the year and needs its own approval"
             ),

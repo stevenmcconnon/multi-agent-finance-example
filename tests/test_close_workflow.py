@@ -9,7 +9,7 @@ from datetime import timedelta
 from uuid import UUID
 
 import pytest
-from finance_agents.close import graph
+from finance_agents.close import graph, service, wiring
 from finance_agents.close import workflow as wf
 from finance_agents.close.ledger import MemoryLedger
 from finance_agents.close.tools import close_registry, demo_source
@@ -31,21 +31,22 @@ ORG = UUID("00000000-0000-0000-0000-000000000001")
 ALICE = Principal(user_id="alice", org_id=ORG, org_slug="acme", groups=["finance", "analysts"], roles=["analyst"])
 CAROL = Principal(user_id="carol", org_id=ORG, org_slug="acme", groups=[], roles=["admin"])
 BOB = Principal(user_id="bob", org_id=ORG, org_slug="acme", groups=["engineering"], roles=["viewer"])
+DANA = Principal(user_id="dana", org_id=ORG, org_slug="acme", groups=["finance"], roles=["admin"])
 ENTITY, PERIOD = "acme-us", "2026-11"
 
 
 @pytest.fixture(autouse=True)
 def books(monkeypatch):
     ledger = MemoryLedger()
-    graph.configure(
+    wiring.configure(
         gateway=FakeGateway(),
         registry=close_registry(books=demo_source, ledger=ledger),
         checkpointer=MemorySaver(),
         books=demo_source,
     )
-    monkeypatch.setattr(wf, "DIRECTORY", {"alice": ALICE, "bob": BOB, "carol": CAROL})
+    monkeypatch.setattr(wf, "DIRECTORY", {"alice": ALICE, "bob": BOB, "carol": CAROL, "dana": DANA})
     yield ledger
-    graph.configure()
+    wiring.configure()
 
 
 async def started_env(interceptors):
@@ -74,7 +75,7 @@ def worker(env):
 
 
 async def entry_ids(handle) -> list[str]:
-    return [e["id"] for e in (await graph.status(CAROL, handle.id))["package"]["entries"]]
+    return [e["id"] for e in (await service.status(CAROL, handle.id))["package"]["entries"]]
 
 
 async def test_approval_closes_the_period(env, books):
@@ -112,16 +113,43 @@ async def test_no_answer_after_the_last_escalation_expires(env):
     assert out == {"status": "expired", "escalations": 2}
 
 
-async def test_preparer_cannot_approve_own_entries(env, books):
+async def test_preparer_cannot_approve_own_entries_and_the_approval_stays_pending(env, books):
     async with worker(env):
         handle = await wf.start(env.client, inp(preparer="carol"))
         await env.sleep(1)
         ids = await entry_ids(handle)
         await handle.signal(wf.MonthEndCloseWorkflow.approve, wf.ApprovalSignal("carol", approved=ids))
-        out = await handle.result()
-    assert out["status"] == "open"
-    assert {p["error"] for p in out["report"]["posted"]} == {"separation_of_duties"}
-    assert {e.status for e in await books.entries(CAROL, "t", ENTITY, PERIOD)} == {"draft"}
+        await env.sleep(1)
+        assert await handle.query(wf.MonthEndCloseWorkflow.status) == "approval_refused"
+        assert {e.status for e in await books.entries(CAROL, "t", ENTITY, PERIOD)} == {"draft"}
+        await handle.signal(wf.MonthEndCloseWorkflow.approve, wf.ApprovalSignal("dana", approved=ids))
+        assert (await handle.result())["status"] == "closed"
+
+
+async def test_a_viewer_who_rejects_everything_is_refused_and_the_controller_still_closes(env, books):
+    async with worker(env):
+        handle = await wf.start(env.client, inp())
+        await env.sleep(1)
+        ids = await entry_ids(handle)
+        await handle.signal(wf.MonthEndCloseWorkflow.approve, wf.ApprovalSignal("bob", rejected={i: "no" for i in ids}))
+        await env.sleep(1)
+        assert await handle.query(wf.MonthEndCloseWorkflow.status) == "approval_refused"
+        await handle.signal(wf.MonthEndCloseWorkflow.approve, wf.ApprovalSignal("carol", approved=ids))
+        assert (await handle.result())["status"] == "closed"
+    assert {e.status for e in await books.entries(CAROL, "t", ENTITY, PERIOD)} == {"posted"}
+
+
+async def test_a_partial_approval_is_refused_and_the_whole_package_still_closes(env, books):
+    async with worker(env):
+        handle = await wf.start(env.client, inp())
+        await env.sleep(1)
+        ids = await entry_ids(handle)
+        await handle.signal(wf.MonthEndCloseWorkflow.approve, wf.ApprovalSignal("carol", approved=ids[:1]))
+        await env.sleep(1)
+        assert await handle.query(wf.MonthEndCloseWorkflow.status) == "approval_refused"
+        assert {e.status for e in await books.entries(CAROL, "t", ENTITY, PERIOD)} == {"draft"}
+        await handle.signal(wf.MonthEndCloseWorkflow.approve, wf.ApprovalSignal("carol", approved=ids))
+        assert (await handle.result())["status"] == "closed"
 
 
 async def test_unknown_approver_is_refused_and_the_approval_stays_pending(env):
@@ -199,7 +227,9 @@ async def test_a_workflow_with_no_recorded_state_fails_instead_of_reporting_unkn
         handle = await wf.start(env.client, inp())
         await env.sleep(1)
         ids = await entry_ids(handle)
-        graph.configure(gateway=FakeGateway(), checkpointer=MemorySaver())  # a restarted worker: the checkpoint is gone
+        wiring.configure(
+            gateway=FakeGateway(), checkpointer=MemorySaver()
+        )  # a restarted worker: the checkpoint is gone
         await handle.signal(wf.MonthEndCloseWorkflow.approve, wf.ApprovalSignal("carol", approved=ids))
         with pytest.raises(WorkflowFailureError):
             await handle.result()

@@ -59,20 +59,32 @@ def test_every_chunk_or_fact_query_carries_the_acl_predicate():
 
 
 def test_documents_route_reuses_the_predicate():
-    from finance_agents.api import app as api
+    from finance_agents.api.routes import documents
 
-    assert sql.ACL_PREDICATE in api.DOCUMENTS_SQL and "d.deleted_at IS NULL" in api.DOCUMENTS_SQL
+    assert sql.ACL_PREDICATE in documents.DOCUMENTS_SQL and "d.deleted_at IS NULL" in documents.DOCUMENTS_SQL
 
 
 @pytest.mark.parametrize(
     ("module", "classes"),
-    [("agent/team.py", {"Guard", "Researcher"}), ("close/team.py", {"Reconciler", "Preparer", "Reviewer"})],
+    [
+        ("filing_assistant/agents/guard.py", {"Guard"}),
+        ("filing_assistant/agents/researcher.py", {"Researcher"}),
+        ("close/agents/reconciler.py", {"Reconciler"}),
+        ("close/agents/preparer.py", {"Preparer"}),
+        ("close/agents/reviewer.py", {"Reviewer"}),
+        ("close/year_end.py", {"YearEnd"}),
+    ],
 )
 def test_deterministic_agents_never_reference_the_gateway(module, classes):
-    """The deterministic agents of each team (agent/team.py, close/team.py): no gateway import, attribute or name
-    inside their bodies."""
+    """The deterministic agents (filing_assistant/agents/{guard,researcher}.py; close/agents/{reconciler,preparer,
+    reviewer}.py and close/year_end.py, one module per agent): no gateway import in the module, and no gateway
+    attribute or name inside their bodies. The Analyst is the close's one model agent, so it is not listed."""
     tree = ast.parse((PKG / module).read_text())
     banned = {"gateway", "_gw", "get_gateway", "ModelGateway", "complete", "FakeGateway", "BedrockGateway"}
+    if "/agents/" in module or module.startswith("close/"):  # one module per agent: the whole module may not import it
+        imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import | ast.ImportFrom) for a in n.names}
+        imported |= {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+        assert {s for s in imported if s in banned or "gateway" in s.lower()} == set(), f"{module} imports the gateway"
     found = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in classes]
     assert {c.name for c in found} == classes
     for cls in found:

@@ -1,5 +1,5 @@
 """The run log: one record per finished close, so a later release can be replayed against what really happened.
-ADR 0016 is the decision record; `evals/replay.py` reads these records.
+ADR 0016 is the decision record; `evals/close/replay.py` reads these records.
 
 A record holds what is needed to re-run the close and to compare the result, and nothing a person typed that the
 guardrail redactor has not seen: the organization's id (never its name), the entity and period, the agent version and

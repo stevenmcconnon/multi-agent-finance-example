@@ -1,7 +1,7 @@
 """The feedback loop: a controller's rejection becomes a candidate regression case.
 
 Raw rejections land here, with the entry and the controller's note. A person reads them and promotes one into
-evals/datasets/close_scenarios.jsonl with the behaviour expected next time; the scenario suite then holds it.
+evals/close/datasets/close_scenarios.jsonl with the behaviour expected next time; the scenario suite then holds it.
 Nothing is promoted automatically: a rejection may be the controller's mistake.
 
 In production: the rejection is written to the `eval_records` table, next to the traces it came from.
@@ -44,7 +44,7 @@ async def record_rejection(principal: Principal, entry: dict[str, Any], note: st
 
 
 async def record_decision(approver: Principal, state: Any, posted: list[dict[str, Any]]) -> None:
-    """What the controller's decision teaches the NEXT close (close/memory.py): each rejection with its note, each entry
+    """What the controller's decision teaches the NEXT close (close/memory/): each rejection with its note, each entry
     that was approved and posted, and, when nothing was rejected and everything posted, the explanations in the package.
     Called by `post`, whose approver principal is the person who decided; the preparer's own decision, a non-controller
     and a failed memory write are all skipped without breaking the close. Never read back into a decision: memory only

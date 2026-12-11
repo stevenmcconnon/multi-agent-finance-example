@@ -2,8 +2,8 @@
 rollout table decides, once per organization and entity, which version runs. ADR 0016 is the decision record.
 
 A version may hold only what can differ between releases WITHOUT touching accounting: here, the attention scorer
-(close/anomaly.py, ADR 0013), which orders a controller's attention and changes no entry, amount, finding treatment,
-finding level or status. That is the guardrail of the experiment, and `evals/suites/test_cohorts.py` proves it on every
+(close/anomaly/, ADR 0013), which orders a controller's attention and changes no entry, amount, finding treatment,
+finding level or status. That is the guardrail of the experiment, and `evals/close/test_cohorts.py` proves it on every
 scenario book. A version that fails it is a bug in the version definition, not a result.
 
   v1  attention scorer isolation_forest   the control: today's measured default, so a close with no rollout is unchanged
@@ -15,7 +15,7 @@ Assignment is a pure function of (organization, entity, rollout table, which ver
   3. otherwise a hash of organization + entity falls in one of 100 buckets; the first `percent` buckets are the
      challenger's. Raising the percentage only adds buckets, so no entity ever moves back to control by a ramp-up.
   4. a version the regression gate's baseline does not list as passing is never assigned: control, reason `not_cleared`
-`graph.start_close` assigns once and stores the answer in the run's state; `decide` days later reads the stored answer
+`service.start_close` assigns once and stores the answer in the run's state; `decide` days later reads the stored answer
 and never asks the table again.
 
 In production: the rollout table lives in a feature-flag service (Amazon Web Services (AWS) AppConfig) with an audit

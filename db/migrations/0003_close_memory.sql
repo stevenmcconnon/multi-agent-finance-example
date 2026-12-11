@@ -1,6 +1,6 @@
--- Close memory (services/finance_agents/close/memory.py): what a controller decided in earlier closes, per organization
+-- Close memory (services/finance_agents/close/memory/): what a controller decided in earlier closes, per organization
 -- and entity. Evidence and labels only; nothing here is ever read to decide an entry, an amount or an approval.
--- Every query in memory.py filters on org_id; the primary key starts with it.
+-- Every query in close/memory/store.py filters on org_id; the primary key starts with it.
 CREATE TABLE IF NOT EXISTS close_memory (
   org_id uuid NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
   entity text NOT NULL,

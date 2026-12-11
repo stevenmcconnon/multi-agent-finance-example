@@ -19,14 +19,14 @@ from uuid import UUID
 
 import pytest
 from finance_agents.close import books as bk
-from finance_agents.close import checks, graph
+from finance_agents.close import checks, service, wiring
 from finance_agents.close.ledger import LedgerError, MemoryLedger
 from finance_agents.close.tools import ClosePeriodTool, SubledgerTieoutTool, close_registry, demo_source
 from finance_agents.contracts import Principal, ToolCall
 from finance_agents.gateway import FakeGateway
 from langgraph.checkpoint.memory import MemorySaver
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evals" / "suites"))  # the scenario builders live there
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evals" / "close"))  # the scenario builders live there
 import close_books  # noqa: E402
 
 ORG = UUID("00000000-0000-0000-0000-000000000001")
@@ -172,7 +172,7 @@ async def test_a_month_that_is_not_the_year_end_closes_as_before():
 # ---------- the close, end to end ----------
 def wire(books: bk.Books, ledger: MemoryLedger) -> None:
     source = lambda _p, _e, _per: books.model_copy(deep=True)  # noqa: E731 a fresh copy per read
-    graph.configure(
+    wiring.configure(
         gateway=FakeGateway(),
         registry=close_registry(books=source, ledger=ledger),
         checkpointer=MemorySaver(),
@@ -183,15 +183,15 @@ def wire(books: bk.Books, ledger: MemoryLedger) -> None:
 @pytest.fixture(autouse=True)
 def reset_graph():
     yield
-    graph.configure()
+    wiring.configure()
 
 
 async def run(who: Principal = ALICE) -> dict:
-    return await graph.start_close(who, "acme-us", PERIOD, f"ye-{uuid.uuid4()}")
+    return await service.start_close(who, "acme-us", PERIOD, f"ye-{uuid.uuid4()}")
 
 
 async def approve_all(thread_out: dict, approver: Principal = CAROL) -> dict:
-    return await graph.decide(approver, thread_out["thread_id"], [e["id"] for e in thread_out["package"]["entries"]])
+    return await service.decide(approver, thread_out["thread_id"], [e["id"] for e in thread_out["package"]["entries"]])
 
 
 async def test_run_one_posts_the_adjusting_entry_and_leaves_the_year_open():
@@ -239,18 +239,70 @@ async def test_closing_amount_includes_the_unposted_invoice_only_after_it_posts(
     assert (await approve_all(first))["status"] == "open"
 
     second = await run()
-    by_source = {e["source"]: e for e in second["package"]["entries"]}
-    assert lines(by_source["year_end_closing:2026-12"]) == [
+    (closing,) = second["package"]["entries"]  # the second approval holds the closing entry and nothing else
+    assert closing["source"] == "year_end_closing:2026-12" and closing["status"] == "draft"
+    assert lines(closing) == [
         ("3100", 0, 1_400_000),
         ("4000", 3_000_000, 0),
         ("6000", 0, 400_000),
         ("6100", 0, 810_000),
         ("6200", 0, 390_000),
     ]
-    assert (
-        by_source["unposted_invoice:INV-881"]["status"] == "posted"
-    )  # listed, already posted: approving it again is a no-op
-    assert (await approve_all(second))["status"] == "closed"
+    # the invoice posted in run one is calculation history: shown, never offered for approval again
+    (earlier,) = second["package"]["posted_earlier"]
+    assert (earlier["source"], earlier["status"], earlier["approved_by"]) == (
+        "unposted_invoice:INV-881",
+        "posted",
+        "carol",
+    )
+    assert second["package"]["trial_balance"]["before"]["6200"] == 150_000 + 240_000  # after the earlier entry
+    done = await approve_all(second)
+    assert done["status"] == "closed" and [p["id"] for p in done["report"]["posted"]] == [closing["id"]]
+    assert [e["source"] for e in done["report"]["posted_earlier"]] == ["unposted_invoice:INV-881"]
+    assert not checks.income_statement_balances(done["report"]["adjusted_trial_balance"])
+    assert done["report"]["trial_balance_sums_to_zero"]
+
+
+def _break_even(b: bk.Books) -> None:
+    """Revenue falls 1,640,000 to 1,360,000, the expenses' sum; equity takes the other side, so the books balance."""
+    b.trial_balance["4000"] += 1_640_000
+    b.trial_balance["3000"] -= 1_640_000
+
+
+async def test_a_break_even_year_counts_every_account_and_says_break_even():
+    """Revenue 1,360,000 against expenses 400,000 + 810,000 + 150,000: net zero, so no retained-earnings line and the
+    four income-statement accounts (4000, 6000, 6100, 6200) are all counted."""
+    ledger = MemoryLedger()
+    wire(december((_break_even, {})), ledger)
+    first = await run()
+    (closing,) = first["package"]["entries"]
+    assert RE not in {x["account"] for x in closing["lines"]} and len(closing["lines"]) == 4
+    assert closing["finding"]["evidence"]["accounts"] == 4 and closing["finding"]["evidence"]["net_result_cents"] == 0
+    assert "4 income and expense accounts" in closing["why"] and "break-even" in closing["why"]
+    assert "loss" not in closing["why"] and "profit" not in closing["why"]
+    assert (await approve_all(first))["status"] == "closed"
+
+
+async def test_profit_and_loss_years_name_their_result_and_count_only_the_income_statement():
+    ledger = MemoryLedger()
+    wire(december(), ledger)
+    (closing,) = (await run())["package"]["entries"]
+    assert closing["finding"]["evidence"]["accounts"] == 4 and "$16,400.00 profit" in closing["why"]
+
+
+async def test_an_earlier_posted_entry_named_in_the_second_decision_is_refused():
+    ledger = MemoryLedger()
+    wire(december(INVOICE), ledger)
+    first = await run()
+    (invoice,) = first["package"]["entries"]
+    assert (await approve_all(first))["status"] == "open"
+    second = await run()
+    with pytest.raises(service.DecisionRefused) as refused:
+        await service.decide(
+            CAROL, second["thread_id"], [invoice["id"], *(e["id"] for e in second["package"]["entries"])]
+        )
+    assert refused.value.code == "invalid_decision"
+    assert (await service.status(CAROL, second["thread_id"]))["status"] == "awaiting_approval"
 
 
 async def test_an_elapsed_prepaid_is_expensed_first_and_the_closing_entry_follows():
@@ -278,10 +330,13 @@ async def test_the_preparer_cannot_approve_the_closing_entry():
     ledger = MemoryLedger()
     wire(december(), ledger)
     first = await run(DANA)
-    done = await approve_all(first, approver=DANA)  # dana prepared it, and Cedar lets an admin post: the ledger refuses
-    assert done["status"] == "open"
-    assert [p["error"] for p in done["report"]["posted"]] == ["separation_of_duties"]
+    with pytest.raises(
+        service.DecisionRefused
+    ) as refused:  # dana prepared it; Cedar lets an admin decide, the graph not
+        await approve_all(first, approver=DANA)
+    assert refused.value.code == "preparer_cannot_decide"
     assert [e.status for e in await ledger.entries(CAROL, "t", "acme-us", PERIOD)] == ["draft"]
+    assert (await approve_all(first, approver=CAROL))["status"] == "closed"
 
 
 async def test_after_the_year_closes_nothing_more_posts():
@@ -305,3 +360,13 @@ async def test_after_the_year_closes_nothing_more_posts():
             ),
         )
     assert err.value.code == "period_closed"
+
+
+async def test_a_closing_entry_already_posted_is_history_not_a_second_decision():
+    ledger = MemoryLedger()
+    wire(december(), ledger)
+    assert (await approve_all(await run()))["status"] == "closed"
+    again = await run()  # the same period once more: the closing entry comes back from the ledger as posted
+    assert again["package"]["entries"] == []
+    assert [e["source"] for e in again["package"]["posted_earlier"]] == ["year_end_closing:2026-12"]
+    assert again["package"]["review"]["year_end"]["closing_entry"] == "posted"

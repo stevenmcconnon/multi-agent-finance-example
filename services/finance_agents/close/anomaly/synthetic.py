@@ -10,7 +10,7 @@ In this demo: history is synthetic and the labels are the anomalies planted by `
     (duplicate, weekend, near limit) are not visible in the amount alone, so a scorer that reads only the amount
     cannot find them by construction. Read the per-kind table, not only the totals.
 
-Run `uv run --extra ml python -m finance_agents.close.anomaly_synthetic` to print the table.
+Run `uv run --extra ml python -m finance_agents.close.anomaly.synthetic` to print the table.
 """
 
 from __future__ import annotations
@@ -21,7 +21,8 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from .anomaly import APPROVAL_LIMIT_CENTS, FEATURES, Line, fit
+from .features import APPROVAL_LIMIT_CENTS, FEATURES, Line
+from .model import fit
 
 DEMO_SEED = 7
 KINDS = ("duplicate", "tenfold", "weekend", "new_vendor_big", "annual", "near_limit")
@@ -181,7 +182,7 @@ def _cell(xs: list[float]) -> str:
 
 
 def table(seeds: range = range(10)) -> str:
-    from .anomaly import _isolation_forest
+    from .model import _isolation_forest
 
     rows: list[tuple[str, str, tuple[str, ...]]] = [("baseline (amount only)", "baseline", FEATURES)]
     if _isolation_forest():

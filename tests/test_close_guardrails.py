@@ -8,7 +8,7 @@ from uuid import UUID
 import pytest
 from finance_agents.authz import audit
 from finance_agents.close import books as bk
-from finance_agents.close import feedback, graph
+from finance_agents.close import feedback, service, wiring
 from finance_agents.close.ledger import MemoryLedger
 from finance_agents.close.tools import close_registry
 from finance_agents.contracts import Principal
@@ -25,7 +25,7 @@ CARD = "4111 1111 1111 1111"
 @pytest.fixture(autouse=True)
 def reset_graph():
     yield
-    graph.configure()
+    wiring.configure()
 
 
 @pytest.fixture
@@ -45,14 +45,14 @@ async def close(change, thread: str = "g1") -> tuple[dict, dict]:
         change(b)
         return b
 
-    graph.configure(
+    wiring.configure(
         gateway=FakeGateway(),
         registry=close_registry(books=source, ledger=MemoryLedger()),
         checkpointer=MemorySaver(),
         books=source,
     )
-    started = await graph.start_close(ALICE, "acme-us", "2026-11", thread)
-    done = await graph.decide(CAROL, thread, [e["id"] for e in started["package"]["entries"]])
+    started = await service.start_close(ALICE, "acme-us", "2026-11", thread)
+    done = await service.decide(CAROL, thread, [e["id"] for e in started["package"]["entries"]])
     return started, done["report"]
 
 
@@ -97,10 +97,10 @@ async def test_a_clean_month_is_unchanged_and_raises_no_guardrail_flag(rows):
 
 
 async def test_an_uncited_commentary_is_withheld(monkeypatch):
-    from finance_agents.close import team
+    from finance_agents.close.agents import analyst
 
-    real = team.number_citations
-    monkeypatch.setattr(team, "number_citations", lambda text, items: (real(text, items)[0], []))
+    real = analyst.number_citations
+    monkeypatch.setattr(analyst, "number_citations", lambda text, items: (real(text, items)[0], []))
     _, report = await close(lambda b: None)
     assert [c["grounded"] for c in report["commentary"]] == [False] and report["commentary"][0]["text"] == ""
 
