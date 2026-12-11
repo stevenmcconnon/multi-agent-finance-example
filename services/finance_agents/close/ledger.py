@@ -1,0 +1,172 @@
+"""The journal door: where a draft entry is recorded and where an approved one is posted.
+
+Two adapters behind one port, chosen by HR_LEDGER_URL:
+
+  MemoryLedger  in process; the default, so the close and its tests run with nothing else started
+  HttpLedger    the Go ledger service (services/ledger-go), reached with a delegated, audience-bound token
+                (harness/delegation.py); the service verifies the token and enforces the rules itself
+
+Both enforce the same rules, and tests/test_ledger_contract.py runs one set of cases against each:
+an entry's id is its idempotency key (the same id and lines is the same entry; the same id with different
+lines is a conflict), the tenant is the caller's org and nothing else, and the person who prepared an entry
+cannot post it (separation of duties).
+
+In production: the accounting system's journal API, or a service like services/ledger-go on Postgres.
+In this demo: MemoryLedger unless HR_LEDGER_URL is set, because the close must run with the stack down.
+"""
+
+from __future__ import annotations
+
+from typing import Protocol
+from urllib.parse import quote
+
+import httpx
+from opentelemetry.propagate import inject
+
+from ..config import settings
+from ..contracts import Principal
+from ..harness.delegation import exchange
+from ..harness.runner import TransientError
+from .checks import JournalEntry
+
+
+class LedgerError(Exception):
+    """A refusal by the ledger. `code` is stable (separation_of_duties, id_conflict, not_found, ...)."""
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code, self.detail = code, detail
+
+
+class Ledger(Protocol):
+    async def draft(self, principal: Principal, actor: str, entry: JournalEntry) -> JournalEntry: ...
+    async def post(self, principal: Principal, actor: str, entry_id: str) -> JournalEntry: ...
+    async def entries(self, principal: Principal, actor: str, entity: str, period: str) -> list[JournalEntry]: ...
+    async def close_period(self, principal: Principal, actor: str, entity: str, period: str) -> None: ...
+
+
+def _same(a: JournalEntry, b: JournalEntry) -> bool:
+    return (a.entity, a.period, a.lines) == (b.entity, b.period, b.lines)
+
+
+class MemoryLedger:
+    def __init__(self) -> None:
+        self._entries: dict[tuple[str, str], JournalEntry] = {}  # (org slug, entry id)
+        self._closed: set[tuple[str, str, str]] = set()  # (org slug, entity, period)
+
+    def _check_open(self, org: str, entity: str, period: str) -> None:
+        if (org, entity, period) in self._closed:
+            raise LedgerError("period_closed", f"{entity} {period} is closed")
+
+    async def draft(self, principal: Principal, actor: str, entry: JournalEntry) -> JournalEntry:
+        key = (principal.org_slug, entry.id)
+        if (stored := self._entries.get(key)) is not None:
+            if not _same(stored, entry):
+                raise LedgerError("id_conflict", f"{entry.id} already exists with different lines")
+            return stored
+        self._check_open(principal.org_slug, entry.entity, entry.period)
+        stored = entry.model_copy(
+            update={"status": "draft", "prepared_by": principal.user_id, "prepared_via": actor, "approved_by": ""}
+        )
+        self._entries[key] = stored
+        return stored
+
+    async def post(self, principal: Principal, actor: str, entry_id: str) -> JournalEntry:
+        key = (principal.org_slug, entry_id)
+        if (stored := self._entries.get(key)) is None:  # another org's entry is as absent as a missing one
+            raise LedgerError("not_found", entry_id)
+        if stored.status == "posted":
+            return stored
+        if stored.prepared_by == principal.user_id:
+            raise LedgerError("separation_of_duties", f"{principal.user_id} prepared {entry_id} and cannot approve it")
+        self._check_open(principal.org_slug, stored.entity, stored.period)
+        self._entries[key] = stored.model_copy(
+            update={"status": "posted", "approved_by": principal.user_id, "approved_via": actor}
+        )
+        return self._entries[key]
+
+    async def entries(self, principal: Principal, actor: str, entity: str, period: str) -> list[JournalEntry]:
+        return sorted(
+            (
+                e
+                for (org, _), e in self._entries.items()
+                if org == principal.org_slug and e.entity == entity and e.period == period
+            ),
+            key=lambda e: e.id,
+        )
+
+    async def close_period(self, principal: Principal, actor: str, entity: str, period: str) -> None:
+        drafts = [e.id for e in await self.entries(principal, actor, entity, period) if e.status == "draft"]
+        if drafts:
+            raise LedgerError("open_drafts", ", ".join(drafts))
+        self._closed.add((principal.org_slug, entity, period))
+
+
+class HttpLedger:
+    """The Go ledger service. Each call carries a fresh five-minute token for that one scope."""
+
+    def __init__(self, base_url: str, *, client: httpx.AsyncClient | None = None) -> None:
+        self._client = client or httpx.AsyncClient(base_url=base_url, timeout=10)
+
+    async def _call(
+        self, principal: Principal, actor: str, scope: str, method: str, path: str, **kwargs: object
+    ) -> dict:
+        token = exchange(principal, actor=actor, audience=settings.hr_ledger_resource, scopes=[scope])
+        headers = {"authorization": f"Bearer {token}"}
+        inject(headers)  # `traceparent`: the ledger's request log names the close trace it belongs to
+        try:
+            response = await self._client.request(method, path, headers=headers, **kwargs)  # type: ignore[arg-type]
+        except httpx.TransportError as exc:  # the runner retries TransientError (and not httpx's own errors)
+            raise TransientError(f"ledger unreachable: {exc!r}") from exc
+        if response.status_code >= 500:  # a server fault is retried by the tool runner; a refusal below is not
+            raise TransientError(f"ledger answered {response.status_code}")
+        body = response.json()
+        if response.status_code >= 400:
+            raise LedgerError(str(body.get("error", response.status_code)), str(body.get("detail", "")))
+        return body
+
+    async def draft(self, principal: Principal, actor: str, entry: JournalEntry) -> JournalEntry:
+        payload = entry.model_dump(include={"id", "entity", "period", "memo", "source", "lines"})
+        return JournalEntry(
+            **_entry(await self._call(principal, actor, "ledger:draft", "POST", "/v1/entries", json=payload))
+        )
+
+    async def post(self, principal: Principal, actor: str, entry_id: str) -> JournalEntry:
+        return JournalEntry(
+            **_entry(
+                await self._call(
+                    principal, actor, "ledger:post", "POST", f"/v1/entries/{quote(entry_id, safe='')}/post"
+                )
+            )
+        )
+
+    async def entries(self, principal: Principal, actor: str, entity: str, period: str) -> list[JournalEntry]:
+        body = await self._call(
+            principal, actor, "ledger:read", "GET", "/v1/entries", params={"entity": entity, "period": period}
+        )
+        return [JournalEntry(**_entry(e)) for e in body["entries"]]
+
+    async def close_period(self, principal: Principal, actor: str, entity: str, period: str) -> None:
+        await self._call(
+            principal,
+            actor,
+            "ledger:post",
+            "POST",
+            f"/v1/periods/{quote(entity, safe='')}/{quote(period, safe='')}/close",
+        )
+
+
+def _entry(body: dict) -> dict:
+    """The service names the tenant `org`; JournalEntry has no such field (the tenant is the caller's)."""
+    return {k: v for k, v in body.items() if k != "org"}
+
+
+_ledger: Ledger | None = None
+
+
+def get_ledger() -> Ledger:
+    """One ledger per process: MemoryLedger's entries must outlive a single tool call."""
+    global _ledger
+    if _ledger is None:
+        _ledger = HttpLedger(settings.hr_ledger_url) if settings.hr_ledger_url else MemoryLedger()
+    return _ledger

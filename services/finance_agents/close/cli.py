@@ -1,0 +1,154 @@
+"""`uv run python -m finance_agents.close run`: one full month-end close, offline, printed for a person to read.
+
+In production: a Principal is built only from a verified token (harness/identity.py).
+In this demo: the three seeded identities are built in code, because the demo runs with the database down.
+
+In production: every entry point exports traces.
+In this demo: `--trace` turns the export on, because the demo must run with the stack down and a collector that is not
+there costs seconds at exit and a screen of warnings.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import textwrap
+from typing import Annotated, Any
+from uuid import UUID
+
+import typer
+
+from ..authz import audit
+from ..contracts import Principal
+from ..harness import runner
+from ..observability.langsmith_tracing import setup_langsmith
+from ..observability.otel import setup_tracing
+from . import graph
+from .team import usd
+
+app = typer.Typer(no_args_is_help=True, help="Month-end close demo")
+ORG = UUID("00000000-0000-0000-0000-000000000001")  # acme (db/migrations/0002_seed_dev.sql)
+PEOPLE = {
+    "alice": Principal(user_id="alice", org_id=ORG, org_slug="acme", groups=["finance", "analysts"], roles=["analyst"]),
+    "bob": Principal(user_id="bob", org_id=ORG, org_slug="acme", groups=["engineering"], roles=["viewer"]),
+    "carol": Principal(user_id="carol", org_id=ORG, org_slug="acme", groups=[], roles=["admin"]),
+}
+
+
+def _echo(text: str = "", indent: int = 0) -> None:
+    hang = "  " if text.startswith("- ") else ""  # continuation lines of a bullet line up under its text
+    typer.echo(textwrap.fill(text, width=108, initial_indent=" " * indent, subsequent_indent=" " * indent + hang))
+
+
+def _print_findings(title: str, findings: list[dict[str, Any]]) -> None:
+    _echo(f"{title} ({len(findings)})")
+    for f in findings:
+        _echo(f"- {f['summary']}", 2)
+
+
+def _print_worth_a_look(w: dict[str, Any]) -> None:
+    _echo()
+    _echo("Worth a look (a model's suggestion; it changes nothing)")
+    if not w["scorer"]:
+        _echo(w["note"], 2)
+        return
+    for i in w["items"]:
+        _echo(f"- {i['account']} {i['date']} {usd(i['amount_cents'])}: " + "; ".join(i["attention"]["reasons"]), 2)
+    s = w["scorer"]
+    _echo(f"Scorer {s['name']} {s['version']}", 2)
+    _echo(f"History: {s['history_source']}, {s['history_lines']} lines, hash {s['history_hash']}", 2)
+
+
+def _print_package(p: dict[str, Any]) -> None:
+    _echo(f"CLOSE PACKAGE {p['entity']} {p['period']}, prepared by {p['prepared_by']}")
+    _echo()
+    _echo(f"Entries proposed ({len(p['entries'])})")
+    for e in p["entries"]:
+        _echo(f"{e['id']}  {e['memo']}", 2)
+        _echo(e["why"], 4)
+        for line in e["lines"]:
+            side = f"Dr {usd(line['debit_cents'])}" if line["debit_cents"] else f"Cr {usd(line['credit_cents'])}"
+            _echo(f"{side:>16}  {line['account']}", 6)
+    _echo()
+    _print_findings("Timing items, no entry", p["timing"])
+    _echo()
+    _print_findings("Needs a person", p["needs_a_person"])
+    _echo()
+    _echo("Variance explanations")
+    for c in p["commentary"]:
+        if c["grounded"]:
+            _echo(c["text"], 2)
+            _echo("Sources: " + "; ".join(x["title"] for x in c["citations"]), 4)
+        else:
+            _echo(f"Account {c['account']}: explanation needed from a person.", 2)
+    r = p["review"]
+    _echo()
+    _echo(
+        f"Review: entries checked {r['entries_checked']}, trial balance sums to zero: {r['trial_balance_sums_to_zero']}"
+    )
+    for v in r["remaining_variances"]:
+        _echo(
+            f"Still flagged after these entries: {v['account']} {v['name']} {usd(v['change_cents'])} vs prior month", 2
+        )
+    if "worth_a_look" in r:  # absent when the scorer is switched off
+        _print_worth_a_look(r["worth_a_look"])
+
+
+def _print_report(r: dict[str, Any]) -> None:
+    _echo(f"STATUS: {r['status']}" + (f" ({r['reason']})" if r.get("reason") else ""))
+    for e in r["entries"]:
+        _echo(f"{e['id']}  {e['memo']}: {e['status']}", 2)
+    for p in r["posted"]:
+        _echo(f"post {p['id']}: " + ("ok" if p["ok"] else f"REFUSED {p['error']}"), 2)
+    _echo(f"Trial balance sums to zero: {r['trial_balance_sums_to_zero']}")
+    if (rel := r.get("release")) and rel["cohort"] != "control":  # silent for the default, so the demo reads as before
+        _echo(f"Version {rel['version']} ({rel['cohort']}, {rel['reason']})")
+    if r["status"] == "closed" and r["carried_forward"]:
+        _echo("Carried into next period, open with a person:")
+        for item in r["carried_forward"]:
+            _echo(f"- {item}", 2)
+    if r["status"] in ("blocked", "failed"):
+        _print_findings("Findings", r["findings"])
+        for err in r["errors"]:
+            _echo(f"error: {err}", 2)
+
+
+async def _run(preparer: str, approver: str, approve: str, reject: list[str]) -> None:
+    out = await graph.start_close(PEOPLE[preparer], "acme-us", "2026-11", "demo-close")
+    if out["status"] == "awaiting_approval":
+        package = out["package"]
+        _print_package(package)
+        ids = [e["id"] for e in package["entries"]]
+        rejected = dict(item.split("=", 1) for item in reject)
+        wanted = ids if approve == "all" else [] if approve == "none" else approve.split(",")
+        _echo()
+        _echo(f"{approver} decides: approve {len(wanted)}, reject {len(rejected)}")
+        out = await graph.decide(PEOPLE[approver], "demo-close", wanted, rejected)
+        _echo()
+    _print_report(out["report"])
+    if trace_id := out.get("trace_id"):  # find the run in Phoenix or the collector (docs/CLOSE.md, Monitoring)
+        _echo(f"Trace: {trace_id}")
+
+
+@app.callback()
+def main() -> None:
+    """Month-end close demo."""
+
+
+@app.command()
+def run(
+    preparer: Annotated[str, typer.Option(help="alice | bob | carol")] = "alice",
+    approver: Annotated[str, typer.Option(help="alice | bob | carol")] = "carol",
+    approve: Annotated[str, typer.Option(help="all | none | <entry id>,<entry id>")] = "all",
+    reject: Annotated[list[str] | None, typer.Option(help="<entry id>=<note>, repeatable")] = None,
+    trace: Annotated[bool, typer.Option(help="export the trace to the collector and Phoenix (docker compose)")] = False,
+) -> None:
+    async def sink(*_: Any) -> None:
+        return None
+
+    audit.AUDIT_SINK = sink
+    if trace:
+        setup_tracing(private=True)
+        setup_langsmith(private=True)
+    runner.IDEMPOTENCY = {}
+    typer.echo("offline: audit and idempotency are in memory")
+    asyncio.run(_run(preparer, approver, approve, reject or []))

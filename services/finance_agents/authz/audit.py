@@ -20,7 +20,17 @@ log = logging.getLogger(__name__)
 
 AuditSink = Callable[[str, Principal | None, dict[str, Any], str | None], Awaitable[None]]
 
-AUDIT_KINDS = {"policy.decision", "retrieval", "tool.call", "model.call", "answer", "hitl", "ingest", "guardrail"}
+AUDIT_KINDS = {
+    "policy.decision",
+    "retrieval",
+    "tool.call",
+    "model.call",
+    "answer",
+    "hitl",
+    "ingest",
+    "guardrail",
+    "event",
+}
 
 # Test hook: when set, records go here instead of Postgres.
 AUDIT_SINK: AuditSink | None = None

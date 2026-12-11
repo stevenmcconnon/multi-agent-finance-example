@@ -55,6 +55,7 @@ from ..harness.budget import BudgetExceeded, TurnBudget
 from ..harness.registry import ToolRegistry
 from ..harness.tools import default_registry
 from ..interfaces import ModelGateway, ModelRefused
+from ..observability import usage
 from .team import Approver, Guard, Judge, Planner, Researcher, Writer, principal_of, status
 from .team import ev as _ev
 from .team import evidence as _evidence
@@ -484,6 +485,7 @@ async def _stream(inp: Any, thread_id: str) -> AsyncIterator[TurnEvent]:
 
 async def run_turn(principal: Principal, question: str, thread_id: str) -> Answer:
     await _assert_owner(principal, thread_id)
+    usage.begin("chat", principal, thread_id)
     result = await _graph().ainvoke(_initial(principal, question, thread_id), _config(thread_id))
     if result.get("answer"):
         return Answer(**result["answer"])
@@ -501,12 +503,14 @@ async def run_turn(principal: Principal, question: str, thread_id: str) -> Answe
 
 async def stream_turn(principal: Principal, question: str, thread_id: str) -> AsyncIterator[TurnEvent]:
     await _assert_owner(principal, thread_id)
+    usage.begin("chat", principal, thread_id)
     async for ev in _stream(_initial(principal, question, thread_id), thread_id):
         yield ev
 
 
 async def approve(principal: Principal, thread_id: str, approved: bool, note: str | None) -> AsyncIterator[TurnEvent]:
     snap = await _assert_owner(principal, thread_id)
+    usage.begin("chat", principal, thread_id)
     if not any(t.interrupts for t in snap.tasks):
         yield TurnEvent(type="error", data={"code": "nothing_pending", "message": "no approval is pending"})
         return

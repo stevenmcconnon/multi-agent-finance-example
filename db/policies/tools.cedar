@@ -9,7 +9,8 @@ permit (
   principal.roles.containsAny(["viewer", "analyst", "admin"])
 };
 
-// Read tools (facts_sql, calculator) need analyst or admin, in the caller's own org.
+// Read tools (facts_sql, calculator and the close's read-risk tools: bank_reconciliation, subledger_tieout,
+// flux_analysis, score_anomalies, propose_journal_entry) need analyst or admin, in the caller's own org.
 @id("read_tools_analyst_or_admin")
 permit (
   principal is FinanceAgents::User,

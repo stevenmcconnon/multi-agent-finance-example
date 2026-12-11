@@ -1,4 +1,4 @@
-"""BedrockGateway: bedrock-runtime `converse`. Model per role from settings; structured output by
+"""BedrockGateway: bedrock-runtime `converse`. Model per task from gateway/routes.py; structured output by
 asking for JSON and parsing the first {...} block; tool selection by Converse native tool use
 (`toolConfig` in, `toolUse` content blocks out). Only this module (for models) imports boto3.
 
@@ -19,8 +19,10 @@ from ..config import settings
 from ..contracts import ModelRole, ModelUsage, ToolCall, ToolSpec, UnderstoodQuery
 from ..guardrails.bedrock import converse_guardrail_config
 from ..interfaces import ModelCallFailed, ModelRefused
+from ..observability import usage
 from . import note
 from .fake import extract_json, plan_heuristic, understand_heuristic
+from .routes import model_for
 
 log = logging.getLogger(__name__)
 
@@ -53,6 +55,10 @@ def runtime_client() -> Any:
     return boto3.client("bedrock-runtime", region_name=settings.aws_region)
 
 
+def _ms(started: float) -> int:
+    return int((time.perf_counter() - started) * 1000)
+
+
 def error_code(exc: BaseException) -> str:
     """The AWS error code of a botocore ClientError (AccessDeniedException, ValidationException,
     ThrottlingException, ...); for anything else the exception's type name."""
@@ -66,11 +72,10 @@ def error_code(exc: BaseException) -> str:
 class BedrockGateway:
     def __init__(self, client: Any | None = None) -> None:
         self._client = client
-        self.models = {
-            ModelRole.generate: settings.bedrock_generation_model,
-            ModelRole.verify: settings.bedrock_verifier_model,
-            ModelRole.understand: settings.bedrock_verifier_model,  # cheap model classifies
-        }
+
+    @property
+    def models(self) -> dict[ModelRole, str]:
+        return {role: model_for(role.value) for role in ModelRole}
 
     def _boto(self) -> Any:
         if self._client is None:
@@ -90,7 +95,7 @@ class BedrockGateway:
         and ModelRefused when the model declines; never returns a stand-in answer."""
         if json_schema is not None:
             system += "\nRespond with JSON only, matching this schema:\n" + json.dumps(json_schema)
-        model = self.models[role]
+        model = model_for(role.value)
         started = time.perf_counter()
         try:
             resp = await asyncio.to_thread(
@@ -103,28 +108,33 @@ class BedrockGateway:
             )
         except Exception as exc:
             code = error_code(exc)
+            await usage.record_call(role.value, model, latency_ms=_ms(started), outcome="error")
             raise ModelCallFailed(f"Bedrock {role.value} call failed ({code}) for model {model}: {exc}", code) from exc
-        if resp.get("stopReason") in REFUSAL_STOP_REASONS:
+        used = ModelUsage(
+            input_tokens=resp.get("usage", {}).get("inputTokens", 0),
+            output_tokens=resp.get("usage", {}).get("outputTokens", 0),
+            model=model,
+            latency_ms=_ms(started),
+        )
+        refused = resp.get("stopReason") in REFUSAL_STOP_REASONS
+        await usage.record_call(
+            role.value, model, used.input_tokens, used.output_tokens, used.latency_ms, "refused" if refused else "ok"
+        )
+        if refused:
             raise ModelRefused(f"{model} declined to answer (stopReason {resp['stopReason']})")
         text = "".join(part["text"] for part in resp["output"]["message"]["content"] if "text" in part)
-        u = resp.get("usage", {})
-        usage = ModelUsage(
-            input_tokens=u.get("inputTokens", 0),
-            output_tokens=u.get("outputTokens", 0),
-            model=model,
-            latency_ms=int((time.perf_counter() - started) * 1000),
-        )
-        return text, usage
+        return text, used
 
     async def plan(self, question: str, understood: UnderstoodQuery, tools: list[ToolSpec]) -> list[ToolCall]:
         if not tools:  # converse rejects an empty toolConfig
             return []
         prompt = f"QUESTION: {question}\nUNDERSTOOD: {understood.model_dump_json()}"
         offered = {t.name for t in tools}
+        model, started = model_for("plan"), time.perf_counter()
         try:
             resp = await asyncio.to_thread(
                 self._boto().converse,
-                modelId=self.models[ModelRole.generate],
+                modelId=model,
                 system=[{"text": PLAN_SYSTEM}],
                 messages=[{"role": "user", "content": [{"text": prompt}]}],
                 toolConfig={
@@ -144,8 +154,11 @@ class BedrockGateway:
             )
         except Exception as exc:  # a planner outage must not kill the turn; the heuristic is the floor, and says so
             log.warning("bedrock plan failed, using heuristic: %s", exc)
+            await usage.record_call("plan", model, latency_ms=_ms(started), outcome="error")
             note(f"planner call failed ({error_code(exc)}); used the deterministic fallback")
             return plan_heuristic(question, understood, tools)
+        u = resp.get("usage", {})
+        await usage.record_call("plan", model, u.get("inputTokens", 0), u.get("outputTokens", 0), _ms(started))
         # toolUse parts wherever they sit (after text or reasoningContent parts); none means no calls,
         # whatever stopReason says.
         calls = []

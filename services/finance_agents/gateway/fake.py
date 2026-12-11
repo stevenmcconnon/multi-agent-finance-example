@@ -15,6 +15,7 @@ import json
 import re
 
 from ..contracts import ModelRole, ModelUsage, QueryIntent, ToolCall, ToolSpec, UnderstoodQuery
+from ..observability import usage
 
 # The Writer's sentinel for "the evidence does not answer the question"; the graph maps it to
 # reason no_relevant_evidence and shows that reason's sentence, never this string.
@@ -257,14 +258,27 @@ def plan_heuristic(question: str, understood: UnderstoodQuery, tools: list[ToolS
     return calls
 
 
+def estimate_tokens(text: str) -> int:
+    """Four characters a token: the estimate every offline count here uses, and the turn budget is charged with."""
+    return len(text) // 4
+
+
 class FakeGateway:
     model_name = "offline-stub"  # HR_MODEL_BACKEND=fake selects it; the name says what it is
 
+    async def _record(self, task: str, prompt: str, out: str) -> None:
+        # latency 0: the stub computes nothing worth timing. Counts are estimates, and say so.
+        await usage.record_call(task, self.model_name, estimate_tokens(prompt), estimate_tokens(out), estimated=True)
+
     async def understand(self, question: str) -> UnderstoodQuery:
-        return understand_heuristic(question)
+        understood = understand_heuristic(question)
+        await self._record("understand", question, understood.model_dump_json())
+        return understood
 
     async def plan(self, question: str, understood: UnderstoodQuery, tools: list[ToolSpec]) -> list[ToolCall]:
-        return plan_heuristic(question, understood, tools)
+        calls = plan_heuristic(question, understood, tools)
+        await self._record("plan", question + understood.model_dump_json(), json.dumps([c.model_dump() for c in calls]))
+        return calls
 
     async def complete(
         self,
@@ -276,7 +290,7 @@ class FakeGateway:
         json_schema: dict | None = None,
     ) -> tuple[str, ModelUsage]:
         prompt = "\n".join(str(m.get("content", "")) for m in messages)
-        usage = ModelUsage(input_tokens=len(prompt) // 4, model=self.model_name)
+        used = ModelUsage(input_tokens=estimate_tokens(prompt), model=self.model_name)
         if role == ModelRole.verify:
             answer_part, _, evidence_part = prompt.partition("EVIDENCE:")
             answer = answer_part.replace("ANSWER:", "").strip()
@@ -293,5 +307,6 @@ class FakeGateway:
             )
         else:
             out = write_extractive(prompt)
-        usage.output_tokens = len(out) // 4
-        return out, usage
+        used.output_tokens = estimate_tokens(out)
+        await self._record(role.value, prompt, out)
+        return out, used

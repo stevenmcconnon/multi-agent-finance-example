@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
 from finance_agents.retrieval import sql
 
 PKG = Path(__file__).resolve().parents[1] / "services" / "finance_agents"
@@ -14,6 +15,7 @@ BOTO3_ALLOWED = {
     "retrieval/embed.py",
     "retrieval/rerank.py",
     "authz/verified_permissions.py",
+    "events/sqs.py",  # the close event queue's one door to Simple Queue Service
 }
 
 
@@ -62,11 +64,18 @@ def test_documents_route_reuses_the_predicate():
     assert sql.ACL_PREDICATE in api.DOCUMENTS_SQL and "d.deleted_at IS NULL" in api.DOCUMENTS_SQL
 
 
-def test_deterministic_agents_never_reference_the_gateway():
-    """team.py's Guard and Researcher are deterministic: no gateway import, attribute or name inside their bodies."""
-    tree = ast.parse((PKG / "agent" / "team.py").read_text())
+@pytest.mark.parametrize(
+    ("module", "classes"),
+    [("agent/team.py", {"Guard", "Researcher"}), ("close/team.py", {"Reconciler", "Preparer", "Reviewer"})],
+)
+def test_deterministic_agents_never_reference_the_gateway(module, classes):
+    """The deterministic agents of each team (agent/team.py, close/team.py): no gateway import, attribute or name
+    inside their bodies."""
+    tree = ast.parse((PKG / module).read_text())
     banned = {"gateway", "_gw", "get_gateway", "ModelGateway", "complete", "FakeGateway", "BedrockGateway"}
-    for cls in (n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in {"Guard", "Researcher"}):
+    found = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in classes]
+    assert {c.name for c in found} == classes
+    for cls in found:
         seen = set()
         for node in ast.walk(cls):
             if isinstance(node, ast.Name):

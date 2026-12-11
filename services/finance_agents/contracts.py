@@ -121,7 +121,9 @@ class ToolSpec(BaseModel):
     risk: RiskLevel = RiskLevel.read
     required_roles: list[str] = Field(default_factory=list)
     idempotent: bool = True
+    stores: bool = False  # writes a row but moves no balance (a draft): not read-only, though risk stays `read`
     timeout_seconds: float = 20.0
+    output_schema: dict[str, Any] | None = None  # JSON schema of ToolResult.output when ok
 
 
 class ToolCall(BaseModel):
