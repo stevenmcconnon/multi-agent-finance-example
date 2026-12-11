@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PROGRESS_STEPS, SESSION_EXPIRED, THREAD_OWNER, answerOutcome, errorSentence, filingTitle, humanize, messageFields, middle, modelName, modelsLabel, nextStep, plainFigures, plainSection, progressStep, readableDate, sectionLabel, splitCitations, trustLine } from "./present.ts";
+import { PROGRESS_STEPS, SESSION_EXPIRED, THREAD_OWNER, answerOutcome, errorSentence, filingTitle, humanize, messageFields, middle, modelName, modelsLabel, nextStep, plainFigures, plainSection, progressStep, readableDate, sectionLabel, trustLine } from "./present.ts";
 
 test("model ids read as names, the stub never as 'fake'", () => {
   assert.equal(modelName("fake"), "offline stub");
@@ -52,13 +52,6 @@ test("a refused close decision shows plain words, not the body", () => {
   assert.match(errorSentence(422, body("invalid_decision")), /did not accept/);
   assert.equal(errorSentence(422, body("brand_new_code")), "raw server message");
   assert.ok(!errorSentence(403, body("preparer_cannot_decide")).includes("{"));
-});
-
-test("citation markers become numbers only when that source exists", () => {
-  assert.deepEqual(splitCitations("Revenue was $1 [1].", 1), ["Revenue was $1 ", 1, "."]);
-  assert.deepEqual(splitCitations("[1][2] and [3]", 2), [1, 2, " and [3]"]);
-  assert.deepEqual(splitCitations("no markers", 0), ["no markers"]);
-  assert.deepEqual(splitCitations("[0] stays", 3), ["[0] stays"]);
 });
 
 test("a filing title splits into its name and a readable date", () => {

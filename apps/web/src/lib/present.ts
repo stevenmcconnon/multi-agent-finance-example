@@ -109,21 +109,6 @@ export function answerOutcome(reason: string | null | undefined, abstained: bool
   return (reason ? BY_REASON[reason] : undefined) ?? (abstained ? none("") : ANSWERED);
 }
 
-/** The answer text split at its citation markers: "[2]" becomes the number 2 when a second source exists, else stays text. */
-export function splitCitations(text: string, count: number): Array<string | number> {
-  const parts: Array<string | number> = [];
-  let last = 0;
-  for (const m of text.matchAll(/\[(\d+)\]/g)) {
-    const n = Number(m[1]);
-    if (n < 1 || n > count) continue;
-    if (m.index > last) parts.push(text.slice(last, m.index));
-    parts.push(n);
-    last = m.index + m[0].length;
-  }
-  if (last < text.length) parts.push(text.slice(last));
-  return parts;
-}
-
 /** "AAPL 10-K filed 2026-11-03" reads as a name and a date; a title with no filing date stays whole. */
 export function filingTitle(title: string): { name: string; filed: string } {
   const m = /^(.*?)\s*filed (\d{4}-\d{2}-\d{2})\s*$/.exec(title);
