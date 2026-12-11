@@ -89,3 +89,9 @@ module "schedule" {
   subnet_ids          = module.network.public_subnet_ids
   security_group_id   = module.network.service_security_group_id
 }
+
+# Close intake: the queue is created and its policies are output; no worker service is deployed here (ADR 0014).
+module "queue" {
+  source  = "../../modules/queue"
+  project = var.project
+}

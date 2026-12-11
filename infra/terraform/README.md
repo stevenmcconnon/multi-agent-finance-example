@@ -1,6 +1,6 @@
 # infra/terraform/
 
-The L1 Cloud layer as code: one `dev` environment built from ten small modules. Terraform is a tool that creates cloud resources from text files.
+The L1 Cloud layer as code: one `dev` environment built from eleven small modules. Terraform is a tool that creates cloud resources from text files.
 
 ## Files
 
@@ -17,6 +17,7 @@ The L1 Cloud layer as code: one `dev` environment built from ten small modules. 
 | `modules/observability` | ADOT sidecar definition: metrics to CloudWatch, traces to Phoenix. |
 | `modules/compute` | ECS cluster, Fargate services (api, temporal, phoenix, ingest-worker), load balancer, Elastic Container Registry (ECR). |
 | `modules/schedule` | EventBridge Scheduler: daily EDGAR refresh at 06:00 UTC using the ingest CLI (`run`, the newest filing per form per ticker). |
+| `modules/queue` | Simple Queue Service (SQS) queue for close events plus its dead-letter queue (redrive after 5 receives, encryption at rest, TLS only), producer, worker and redrive policies, and CloudWatch alarms on dead-letter depth and oldest-message age. No worker service is deployed (ADR 0014). |
 | `modules/web` | S3 bucket and CloudFront for the web build. |
 
 Each module has `main.tf`, `variables.tf` and `outputs.tf`.

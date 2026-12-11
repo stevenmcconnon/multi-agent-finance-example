@@ -58,3 +58,13 @@ output "grafana_url" {
 output "guardrail_id" {
   value = module.guardrails.guardrail_id
 }
+
+output "close_events_queue_url" {
+  description = "HR_EVENTS_QUEUE_URL for `python -m finance_agents.events serve`."
+  value       = module.queue.queue_url
+}
+
+output "close_events_dlq_url" {
+  description = "HR_EVENTS_DLQ_URL for `python -m finance_agents.events redrive`."
+  value       = module.queue.dead_letter_queue_url
+}
