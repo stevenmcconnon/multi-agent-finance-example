@@ -30,7 +30,7 @@ In this demo: two tiers, because `config.py` holds two model ids.
 
 ## How it is used
 
-`agent/graph.py` calls `get_gateway()` once, then `understand()`, `plan()` and `complete()` for the Planner, Writer and Judge roles. Evidence reaches both adapters as numbered `[n] text` lines.
+`filing_assistant/wiring.py` calls `get_gateway()` once, then `understand()`, `plan()` and `complete()` for the Planner, Writer and Judge roles. Evidence reaches both adapters as numbered `[n] text` lines.
 
 ## Rules that hold here
 
@@ -48,6 +48,6 @@ In this demo: the offline stub is the default, because tests and the local stack
 
 ## Read next
 
-- [`../agent/README.md`](../agent/README.md).
+- [`../filing_assistant/README.md`](../filing_assistant/README.md).
 - [`../../docs/adr/0008-model-driven-tool-selection.md`](../../../docs/adr/0008-model-driven-tool-selection.md).
 - [`../../../docs/GUARDRAILS.md`](../../../docs/GUARDRAILS.md).

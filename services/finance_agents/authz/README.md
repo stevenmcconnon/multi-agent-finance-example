@@ -15,7 +15,7 @@ The authorization half of L5 Harness: Cedar decisions, the Principal-to-entity m
 
 ## How it is used
 
-`agent/team.py` (Guard) and `harness/runner.py` call `get_authorizer().decide(...)`. `harness/identity.py` resolves groups through `GroupCache`. Policies live in [`../../db/policies/`](../../../db/policies/README.md).
+`filing_assistant/agents/guard.py` (Guard) and `harness/runner.py` call `get_authorizer().decide(...)`. `harness/identity.py` resolves groups through `GroupCache`. Policies live in [`../../db/policies/`](../../../db/policies/README.md).
 
 ## Rules that hold here
 

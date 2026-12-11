@@ -1,5 +1,10 @@
-"""JSON Web Token (JWT) -> Principal. local: shared-secret (HS256) with HR_JWT_SECRET. cognito: JSON Web Key Set (JWKS,
-httpx, cached) + iss/aud/token_use check.
+"""JSON Web Token (JWT) -> Principal. local: shared-secret (HS256) with HR_JWT_SECRET. cognito: the browser sends the
+Cognito ACCESS token (the OAuth credential for a resource API; an ID token only authenticates a client session), checked
+against the pool's JSON Web Key Set (JWKS: async fetch, time-to-live cache, one rate-limited refetch on an unknown key
+id) for signature, algorithm, iss, exp, token_use=access, `client_id` (access tokens carry no `aud`) and the API scope.
+In production: the same checks, plus a pre-token-generation trigger (V2) if org/role claims must move out of
+`cognito:groups`. In this demo: the org comes from the `org:<slug>` entry of `cognito:groups`, which access tokens carry
+natively, because a trigger Lambda adds a deployable for no claim the demo needs.
 
 Who the caller IS comes from the token; what they MAY do comes from the database (authz.group_cache),
 token groups are a hint only. `exp` is required in both modes. Any failure raises InvalidToken; callers
@@ -8,7 +13,8 @@ turn that into 401. Nothing here reads the prompt. Claim layout: docs/CONTRACTS.
 
 from __future__ import annotations
 
-import functools
+import asyncio
+import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from uuid import UUID
@@ -21,6 +27,7 @@ from ..config import Settings, settings
 from ..contracts import Principal
 
 LOCAL_ISSUER = "multi-agent-finance-example-local"
+REQUIRED_SCOPE = "api/access"  # Terraform modules/identity: resource server `api`, scope `access`
 ORG_GROUP_PREFIX = "org:"  # Cognito group `org:<slug>` names the user's org (Terraform modules/identity)
 
 
@@ -57,14 +64,61 @@ def group_cache() -> GroupCache:
     return _group_cache
 
 
-@functools.lru_cache(maxsize=4)
-def _jwks(pool_id: str, region: str) -> dict:
-    url = f"https://cognito-idp.{region}.amazonaws.com/{pool_id}/.well-known/jwks.json"
-    return httpx.get(url, timeout=5).json()
+class JwksClient:
+    """Cognito signing keys: cached for `ttl` seconds; a key id not in the cache refetches, at most once per
+    `min_refetch` seconds so a stream of bad tokens cannot make the API hit the key endpoint per request."""
+
+    def __init__(
+        self,
+        url: str,
+        *,
+        ttl: float = 3600,
+        min_refetch: float = 30,
+        transport: httpx.AsyncBaseTransport | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._url, self._ttl, self._min_refetch, self._transport, self._clock = url, ttl, min_refetch, transport, clock
+        self._keys: dict = {"keys": []}
+        self._fetched_at: float | None = None
+        self._lock = asyncio.Lock()
+
+    async def keys_for(self, token: str) -> dict:
+        try:
+            kid = jwt.get_unverified_header(token).get("kid")
+        except Exception as exc:
+            raise InvalidToken(str(exc)) from None
+        async with self._lock:
+            age = None if self._fetched_at is None else self._clock() - self._fetched_at
+            known = any(k.get("kid") == kid for k in self._keys["keys"])
+            if age is None or age >= self._ttl or (not known and age >= self._min_refetch):
+                await self._fetch()
+        return self._keys
+
+    async def _fetch(self) -> None:
+        self._fetched_at = self._clock()  # a failed fetch also counts, so an outage is not hammered either
+        try:
+            async with httpx.AsyncClient(transport=self._transport, timeout=5) as http:
+                res = await http.get(self._url)
+                res.raise_for_status()
+                self._keys = res.json()
+        except Exception as exc:
+            raise InvalidToken(f"signing keys unavailable: {exc}") from None
 
 
-def decode_claims(token: str, audience: str | None = None) -> dict:
-    """Signature + exp (required) + (cognito) iss/aud/token_use verified. Returns the raw claims.
+_jwks_client: JwksClient | None = None
+
+
+def jwks_client() -> JwksClient:
+    global _jwks_client
+    if _jwks_client is None:
+        url = f"https://cognito-idp.{settings.cognito_region}.amazonaws.com/{settings.cognito_user_pool_id}"
+        _jwks_client = JwksClient(f"{url}/.well-known/jwks.json")
+    return _jwks_client
+
+
+def decode_claims(token: str, audience: str | None = None, jwks: dict | None = None) -> dict:
+    """Signature + exp (required) + (cognito) iss/token_use/client_id/scope verified. Returns the raw claims.
+    cognito: `jwks` is the key set `jwks_client().keys_for(token)` fetched (the fetch is async, so it is the caller's).
     local: a token with an `aud` is refused unless `audience` names it (a list holding it is fine), and with an
     `audience` a token without one is refused: a service accepts tokens minted for it and no other."""
     try:
@@ -72,11 +126,13 @@ def decode_claims(token: str, audience: str | None = None) -> dict:
             issuer = f"https://cognito-idp.{settings.cognito_region}.amazonaws.com/{settings.cognito_user_pool_id}"
             claims = jwt.decode(
                 token,
-                _jwks(settings.cognito_user_pool_id, settings.cognito_region),
+                jwks or {"keys": []},
                 algorithms=["RS256"],
                 issuer=issuer,
-                audience=settings.cognito_app_client_id,
-                options={"require_exp": True},
+                options={
+                    "require_exp": True,
+                    "verify_aud": False,
+                },  # access tokens have no `aud`; client_id is checked below
             )
         else:
             claims = jwt.decode(
@@ -89,18 +145,24 @@ def decode_claims(token: str, audience: str | None = None) -> dict:
             )
     except Exception as exc:
         raise InvalidToken(str(exc)) from None
-    if settings.hr_jwt_mode == "cognito" and claims.get("token_use") != "id":
-        raise InvalidToken("not an ID token")
+    if settings.hr_jwt_mode == "cognito":
+        if claims.get("token_use") != "access":
+            raise InvalidToken("not an access token")
+        if claims.get("client_id") != settings.cognito_app_client_id:
+            raise InvalidToken("token was issued to another client")
+        if REQUIRED_SCOPE not in str(claims.get("scope", "")).split():
+            raise InvalidToken(f"token lacks the {REQUIRED_SCOPE} scope")
     return claims
 
 
 def identity_from_claims(claims: dict) -> tuple[str, str]:
-    """(user external_id, org slug). local: `sub`/`org`. cognito: `cognito:username` + the one `org:` group."""
+    """(user external_id, org slug). local: `sub`/`org`. cognito: `username` + the one `org:` group
+    (an access token names the user `username`; `cognito:username` is an ID-token claim)."""
     if settings.hr_jwt_mode == "cognito":
-        user = claims.get("cognito:username")
+        user = claims.get("username")
         orgs = [g[len(ORG_GROUP_PREFIX) :] for g in claims.get("cognito:groups", []) if g.startswith(ORG_GROUP_PREFIX)]
         if not user or len(orgs) != 1:
-            raise InvalidToken("token needs cognito:username and exactly one org:<slug> group")
+            raise InvalidToken("token needs username and exactly one org:<slug> group")
         return user, orgs[0]
     user, org = claims.get("sub"), claims.get("org")
     if not user or not org:
@@ -115,7 +177,8 @@ async def verify_token(
     org_resolver: OrgResolver = org_id_by_slug,
     groups: GroupCache | None = None,
 ) -> Principal:
-    claims = decode_claims(token, audience)
+    keys = await jwks_client().keys_for(token) if settings.hr_jwt_mode == "cognito" else None
+    claims = decode_claims(token, audience, keys)
     user, org = identity_from_claims(claims)
     org_id = await org_resolver(org)
     try:

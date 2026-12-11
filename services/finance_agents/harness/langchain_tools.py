@@ -6,7 +6,7 @@ imports this module. It borrows only the tool interface so a foreign agent can c
 
 Every call goes through `runner.run_tool`, never the tool's `run`: the same Cedar check, approval gate, idempotency,
 circuit breaker and audit row as the close graph gets. The adapter never passes `approved=True`, so a write or money
-tool answers `approval_required` to a LangChain agent; approval stays a person's act (see close/graph.py `decide`).
+tool answers `approval_required` to a LangChain agent; approval stays a person's act (see close/service.py `decide`).
 A refusal is a returned result (`ok=False`, `error`), not an exception, so a model can read it and stop.
 
 The tool list is the whole registry, not filtered by role, as the MCP HTTP server does: Cedar refuses at call time and

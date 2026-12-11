@@ -10,9 +10,11 @@ from uuid import UUID
 
 import pytest
 from finance_agents import studio
-from finance_agents.agent import graph as chat
 from finance_agents.close import graph as close
+from finance_agents.close import wiring
 from finance_agents.contracts import Principal
+from finance_agents.filing_assistant import graph as chat
+from finance_agents.filing_assistant import wiring as chat_wiring
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 
@@ -25,8 +27,8 @@ CAROL = Principal(user_id="carol", org_id=ORG, org_slug="acme", groups=[], roles
 @pytest.fixture(autouse=True)
 def reset_graphs():
     yield
-    close.configure()
-    chat.configure()
+    wiring.configure()
+    chat_wiring.configure()
 
 
 def start_input(principal: Principal = ALICE, thread_id: str = "studio-1") -> dict:

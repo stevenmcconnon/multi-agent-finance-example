@@ -19,15 +19,16 @@ The whole backend package: it answers questions over permissioned documents, and
 | [`authz/`](authz/README.md) | L5 Harness | Cedar decisions, groups, audit |
 | [`harness/`](harness/README.md) | L5 Harness | identity, tools, guarded runner |
 | [`guardrails/`](guardrails/README.md) | L5 Harness | input/output checks, redaction, rate limiting, Bedrock Guardrails |
-| [`agent/`](agent/README.md) | L6 Orchestration | the LangGraph turn |
+| [`filing_assistant/`](filing_assistant/README.md) | L6 Orchestration | the filing question-and-answer LangGraph turn |
+| `close/` | L6 Orchestration | the month-end close: books, checks, tool contracts and tools, agents, graph, service, ledger, `anomaly/` and `memory/` (tour: [`../../docs/CLOSE.md`](../../docs/CLOSE.md)) |
 | [`api/`](api/README.md) | L7 entry | FastAPI routes; calls into L5 and L6 |
 | [`mcp_server/`](mcp_server/README.md) | L7 entry | tools over the Model Context Protocol (MCP); calls into L5 |
 | [`observability/`](observability/README.md) | L1 Platform | OpenTelemetry (OTel) traces and metrics |
 
 ## How it is used
 
-`api/app.py` verifies the token, applies the input guardrail, and then calls
-`agent.graph.stream_turn(principal, question, thread_id)`. It applies the output guardrail before the final
+`api/dependencies.py` verifies the token; `api/routes/chat.py` applies the input guardrail and then calls
+`filing_assistant.service.stream_turn(principal, question, thread_id)`. It applies the output guardrail before the final
 answer leaves the API. Adapters are chosen by config through `get_gateway()`, `get_retriever()` and
 `get_authorizer()`.
 

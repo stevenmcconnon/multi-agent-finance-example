@@ -19,7 +19,7 @@ from uuid import UUID, uuid4
 import typer
 
 from ..authz import audit
-from ..close import graph
+from ..close import service
 from ..close.cli import ORG
 from ..config import settings
 from ..harness import runner
@@ -55,7 +55,7 @@ async def _demo() -> None:
     async def start(who: Any, entity: str, period: str, thread_id: str) -> dict[str, Any]:
         if period == "2026-10" and not ledger_up[0]:
             raise TransientError("ledger unreachable")
-        return await graph.start_close(who, entity, period, thread_id)
+        return await service.start_close(who, entity, period, thread_id)
 
     worker = Worker(q, start=start, max_receives=MAX_RECEIVES, backoff_base=10)
 

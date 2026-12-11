@@ -8,7 +8,7 @@ from uuid import UUID
 import httpx
 import pytest
 from finance_agents.a2a.app import build_app, resource
-from finance_agents.close import graph
+from finance_agents.close import wiring
 from finance_agents.close.ledger import MemoryLedger
 from finance_agents.close.tools import close_registry, demo_source
 from finance_agents.config import settings
@@ -21,8 +21,9 @@ from langgraph.checkpoint.memory import MemorySaver
 ORG, OTHER_ORG = UUID("00000000-0000-0000-0000-000000000001"), UUID("00000000-0000-0000-0000-000000000002")
 ALICE = Principal(user_id="alice", org_id=ORG, org_slug="acme", groups=["finance"], roles=["analyst"])
 CAROL = Principal(user_id="carol", org_id=ORG, org_slug="acme", groups=[], roles=["admin"])
+BOB = Principal(user_id="bob", org_id=ORG, org_slug="acme", groups=["engineering"], roles=["viewer"])
 STRANGER = Principal(user_id="carol", org_id=OTHER_ORG, org_slug="globex", groups=[], roles=["admin"])
-PEOPLE = {("alice", "acme"): ALICE, ("carol", "acme"): CAROL, ("carol", "globex"): STRANGER}
+PEOPLE = {("alice", "acme"): ALICE, ("bob", "acme"): BOB, ("carol", "acme"): CAROL, ("carol", "globex"): STRANGER}
 ALL = "close:read close:run close:approve"
 RUN = {"skill": "close.run", "entity": "acme-us", "period": "2026-11"}
 
@@ -33,14 +34,14 @@ async def _resolve(access):
 
 @pytest.fixture(autouse=True)
 def close_graph():
-    graph.configure(
+    wiring.configure(
         gateway=FakeGateway(),
         registry=close_registry(ledger=MemoryLedger()),
         checkpointer=MemorySaver(),
         books=demo_source,
     )
     yield
-    graph.configure()
+    wiring.configure()
 
 
 @pytest.fixture
@@ -113,13 +114,49 @@ async def test_a_different_approver_completes_the_close(client):
     assert done["artifacts"][0]["parts"][0]["data"]["trial_balance_sums_to_zero"] is True
 
 
-async def test_preparer_approving_their_own_entries_fails_visibly(client):
+async def test_preparer_approving_their_own_entries_is_refused_and_the_task_still_waits(client):
     task = await start(client, user="carol")
     ids = [e["id"] for e in task["artifacts"][0]["parts"][0]["data"]["entries"]]
     approve = {"skill": "close.approve", "taskId": task["id"], "approved": ids}
+    r = await rpc(client, token("carol"), "message/send", message(approve))
+    assert r.status_code == 403 and r.json()["error"]["code"] == -32010
+    assert r.json()["error"]["message"].startswith("preparer_cannot_decide:")
+    got = (await rpc(client, token(scope="close:read"), "tasks/get", {"id": task["id"]})).json()["result"]
+    assert got["status"]["state"] == "input-required"
+
+
+async def test_a_viewer_who_rejects_everything_is_refused_and_a_controller_still_completes(client):
+    task = await start(client)
+    ids = [e["id"] for e in task["artifacts"][0]["parts"][0]["data"]["entries"]]
+    reject = {"skill": "close.approve", "taskId": task["id"], "rejected": {i: "no" for i in ids}}
+    r = await rpc(client, token("bob"), "message/send", message(reject))
+    assert r.status_code == 403 and r.json()["error"]["message"].startswith("not_permitted_to_decide:")
+    approve = {"skill": "close.approve", "taskId": task["id"], "approved": ids}
     done = (await rpc(client, token("carol"), "message/send", message(approve))).json()["result"]
-    assert done["status"]["state"] == "failed"
-    assert {p["error"] for p in done["artifacts"][0]["parts"][0]["data"]["posted"]} == {"separation_of_duties"}
+    assert done["status"]["state"] == "completed"
+
+
+async def test_a_contradictory_decision_is_invalid_params_and_the_task_still_waits(client):
+    task = await start(client)
+    ids = [e["id"] for e in task["artifacts"][0]["parts"][0]["data"]["entries"]]
+    both = {"skill": "close.approve", "taskId": task["id"], "approved": ids, "rejected": {ids[0]: "no"}}
+    r = (await rpc(client, token("carol"), "message/send", message(both))).json()
+    assert r["error"]["code"] == -32602 and r["error"]["message"].startswith("invalid_decision:")
+    got = (await rpc(client, token(scope="close:read"), "tasks/get", {"id": task["id"]})).json()["result"]
+    assert got["status"]["state"] == "input-required"
+
+
+async def test_a_partial_decision_is_invalid_params_and_the_task_can_still_be_completed(client):
+    task = await start(client)
+    ids = [e["id"] for e in task["artifacts"][0]["parts"][0]["data"]["entries"]]
+    partial = {"skill": "close.approve", "taskId": task["id"], "approved": ids[:1]}
+    r = (await rpc(client, token("carol"), "message/send", message(partial))).json()
+    assert r["error"]["code"] == -32602 and r["error"]["message"].startswith("invalid_decision:")
+    got = (await rpc(client, token(scope="close:read"), "tasks/get", {"id": task["id"]})).json()["result"]
+    assert got["status"]["state"] == "input-required"
+    whole = {"skill": "close.approve", "taskId": task["id"], "approved": ids}
+    done = (await rpc(client, token("carol"), "message/send", message(whole))).json()["result"]
+    assert done["status"]["state"] == "completed"
 
 
 async def test_another_organization_cannot_read_or_approve_a_task(client):

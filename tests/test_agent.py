@@ -8,10 +8,12 @@ from datetime import date
 from uuid import UUID
 
 import pytest
-from finance_agents.agent import graph, team
-from finance_agents.agent.graph import approve, replay, run_turn, stream_turn
 from finance_agents.authz import audit
 from finance_agents.contracts import Chunk, Fact, ModelRole, Principal, RetrievalResult, ToolCall
+from finance_agents.filing_assistant import evidence as evidence_mod
+from finance_agents.filing_assistant import graph, wiring
+from finance_agents.filing_assistant.agents import Judge, Researcher, Writer
+from finance_agents.filing_assistant.service import approve, replay, run_turn, stream_turn
 from finance_agents.gateway import ABSTAIN_TEXT, FakeGateway
 from finance_agents.harness import runner
 from finance_agents.harness.registry import ToolRegistry
@@ -100,9 +102,9 @@ def wired(monkeypatch):
     runner._breakers.clear()
     gw, retriever, facts = _SpyGateway(), _Retriever(), _Facts()
     registry = ToolRegistry([SearchDocumentsTool(retriever), FactsSqlTool(facts), CalculatorTool(), CreateTicketTool()])
-    graph.configure(gateway=gw, registry=registry, checkpointer=MemorySaver())
+    wiring.configure(gateway=gw, registry=registry, checkpointer=MemorySaver())
     yield {"events": events, "gateway": gw, "retriever": retriever, "facts": facts}
-    graph.configure()
+    wiring.configure()
 
 
 async def test_alice_lookup_turn_is_cited_and_grounded(wired):
@@ -215,11 +217,11 @@ def test_latest_period_is_per_entity_and_concept_with_both_revenue_concepts_as_o
         fact("AAPL", "NetIncomeLoss", "2025-09-27"),
         fact("MSFT", "Revenues", "2026-06-30"),
     ]
-    assert team.Researcher._select(facts, None) == facts[1:]
+    assert Researcher._select(facts, None) == facts[1:]
     balance = {**fact("AAPL", "Assets", "2026-09-26"), "unit": "USD", "document_id": DOC}  # an instant: no start
-    assert team.evidence({"facts": [balance]})[0][1].section == "XBRL fact Assets, as of 2026-09-26"  # type: ignore[typeddict-item]
-    assert team.Researcher._select(facts, "2024") == facts[:1]  # a named year still filters
-    assert team.Researcher._select(facts, "1999") == facts  # and a year no fact has changes nothing
+    assert evidence_mod.evidence({"facts": [balance]})[0][1].section == "XBRL fact Assets, as of 2026-09-26"  # type: ignore[typeddict-item]
+    assert Researcher._select(facts, "2024") == facts[:1]  # a named year still filters
+    assert Researcher._select(facts, "1999") == facts  # and a year no fact has changes nothing
 
 
 async def test_two_periods_without_a_comparison_question_get_no_change_line(wired):
@@ -232,7 +234,7 @@ async def test_two_periods_without_a_comparison_question_get_no_change_line(wire
 async def test_change_line_is_skipped_when_the_role_may_not_use_the_calculator(wired):
     wired["facts"].rows = [(date(2024, 9, 28), 1_000_000), (date(2026, 9, 26), 2_000_000)]
     registry = ToolRegistry([SearchDocumentsTool(wired["retriever"]), FactsSqlTool(wired["facts"])])
-    graph.configure(gateway=wired["gateway"], registry=registry, checkpointer=MemorySaver())
+    wiring.configure(gateway=wired["gateway"], registry=registry, checkpointer=MemorySaver())
     events = [e async for e in stream_turn(ALICE, "How did AAPL revenue change from 2024 to 2026?", "t-no-calc")]
     assert [e.data["tool"] for e in events if e.type == "tool"] == ["facts_sql"]
     assert "Change in" not in events[-1].data["text"] and events[-1].data["reason"] == "answered"
@@ -445,7 +447,7 @@ async def test_verification_does_not_carry_into_the_next_turn(wired, monkeypatch
 
 async def test_more_planned_facts_than_budget_is_capped_not_an_error(wired, monkeypatch):
     """Audit #13: 4 entities x 2 concepts = 8 facts calls + the search > budget 8; act trims facts and answers."""
-    monkeypatch.setattr(graph.settings, "hr_turn_tool_call_budget", 8)
+    monkeypatch.setattr(wiring.settings, "hr_turn_tool_call_budget", 8)
     events = [
         e async for e in stream_turn(ALICE, "What was AAPL MSFT AMZN GOOGL revenue and net income in 2023?", "t-cap")
     ]
@@ -456,15 +458,15 @@ async def test_more_planned_facts_than_budget_is_capped_not_an_error(wired, monk
 
 
 async def test_startup_without_postgres_falls_back_only_in_local_mode(monkeypatch):
-    monkeypatch.setattr(graph.settings, "database_url", "postgresql://x:x@127.0.0.1:1/x")
-    graph.configure()
-    monkeypatch.setattr(graph.settings, "hr_mode", "aws")
+    monkeypatch.setattr(wiring.settings, "database_url", "postgresql://x:x@127.0.0.1:1/x")
+    wiring.configure()
+    monkeypatch.setattr(wiring.settings, "hr_mode", "aws")
     with pytest.raises(RuntimeError):
-        await graph.startup()
-    monkeypatch.setattr(graph.settings, "hr_mode", "local")
-    await graph.startup()
-    assert isinstance(graph._checkpointer, MemorySaver)
-    await graph.shutdown()
+        await wiring.startup()
+    monkeypatch.setattr(wiring.settings, "hr_mode", "local")
+    await wiring.startup()
+    assert isinstance(wiring._checkpointer, MemorySaver)
+    await wiring.shutdown()
 
 
 # ---------- the agent team (docs/CONTRACTS.md "The agent team") ----------
@@ -501,7 +503,7 @@ async def test_researcher_never_calls_the_gateway(wired, monkeypatch):
             monkeypatch.setattr(gw, "complete", type(gw).complete.__get__(gw))
 
     monkeypatch.setattr(graph, "act", act_with_dead_model)
-    graph.configure(gateway=gw, registry=graph._reg(), checkpointer=MemorySaver())  # recompile with the wrapped node
+    wiring.configure(gateway=gw, registry=wiring._reg(), checkpointer=MemorySaver())  # recompile with the wrapped node
     events = [e async for e in stream_turn(ALICE, "What was AAPL revenue in 2023?", "t-no-model")]
     assert [e.data["tool"] for e in events if e.type == "tool"] == ["facts_sql"]
     assert next(e for e in events if e.type == "status" and e.data["node"] == "act").data["agent"] == "Researcher"
@@ -520,13 +522,13 @@ async def test_judge_uses_the_verify_role(wired, monkeypatch):
     monkeypatch.setattr(gw, "complete", spy)
     await run_turn(ALICE, "What did AAPL say about net sales?", "t-judge")
     assert [r for r, _ in roles] == [ModelRole.generate, ModelRole.verify]
-    assert roles[0][1] == team.Writer.SYSTEM and roles[1][1] == team.Judge.SYSTEM
-    assert team.Judge.kind == "model" and team.Writer.kind == "model"
+    assert roles[0][1] == Writer.SYSTEM and roles[1][1] == Judge.SYSTEM
+    assert Judge.kind == "model" and Writer.kind == "model"
 
 
 async def test_more_planned_calculations_than_budget_is_capped_not_an_error(wired, monkeypatch):
     """A plan of 8 read tools plus the forced search is 9 > budget 8: act drops the last non-search call."""
-    monkeypatch.setattr(graph.settings, "hr_turn_tool_call_budget", 8)
+    monkeypatch.setattr(wiring.settings, "hr_turn_tool_call_budget", 8)
 
     async def eight(question, understood, tools):
         return [ToolCall(tool="calculator", arguments={"expression": f"{i}+1"}) for i in range(8)]
@@ -555,7 +557,7 @@ async def test_unreadable_verifier_output_fails_verification(wired, monkeypatch)
 
 
 async def test_token_budget_exceeded_ends_the_stream_with_an_error_event(wired, monkeypatch):
-    monkeypatch.setattr(graph.settings, "hr_turn_token_budget", 1)
+    monkeypatch.setattr(wiring.settings, "hr_turn_token_budget", 1)
     events = [e async for e in stream_turn(ALICE, "What did AAPL say about net sales?", "t-tokens")]
     assert events[-1].type == "error" and events[-1].data["code"] == "budget_exceeded"
     assert not any(e.type == "answer" for e in events)
@@ -618,3 +620,15 @@ async def test_a_gateway_fallback_is_named_in_the_status_message(wired, monkeypa
     )
     assert messages["plan"].endswith("; planner call failed (AccessDeniedException); used the deterministic fallback")
     assert "fallback" not in messages["act"] and events[-1].data["reason"] == "answered"
+
+
+async def test_checkpoints_are_stored_under_the_filing_prefix(wired):
+    """The close graph shares the Postgres saver, so the filing chat's thread X is checkpointed as `filing:X` while
+    the API, the ownership check and the replay keep the caller's plain id."""
+    saver = MemorySaver()
+    wiring.configure(gateway=wired["gateway"], registry=wiring._reg(), checkpointer=saver)
+    ans = await run_turn(ALICE, "What did AAPL say about net sales in 2023?", "t-prefix")
+    assert ans.thread_id == "t-prefix"
+    assert await saver.aget_tuple({"configurable": {"thread_id": "filing:t-prefix"}}) is not None
+    assert await saver.aget_tuple({"configurable": {"thread_id": "t-prefix"}}) is None
+    assert [s["node"] for s in await replay(ALICE, "t-prefix")][-1] == "answer"

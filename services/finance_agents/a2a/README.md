@@ -5,13 +5,14 @@ Another team's agent finds this one at `GET /.well-known/agent-card.json` (publi
 
 | Skill | Message data part | Scope | Runs |
 |---|---|---|---|
-| `close.run` | `{skill, entity, period}` | `close:run` | `close.graph.start_close` |
-| `close.approve` | `{skill, taskId, approved, rejected}` | `close:approve` | `close.graph.decide` |
-| `tasks/get` (a method, not a skill) | params `{id}` | `close:read` | `close.graph.status` |
+| `close.run` | `{skill, entity, period}` | `close:run` | `close.service.start_close` |
+| `close.approve` | `{skill, taskId, approved, rejected}` | `close:approve` | `close.service.decide` |
+| `tasks/get` (a method, not a skill) | params `{id}` | `close:read` | `close.service.status` |
 
 Task state: `input-required` (package attached as an artifact, waiting for a second person), `completed` (period closed),
-`failed` (the close stopped or an entry stayed a draft; the report artifact says why, for example
-`separation_of_duties` when the preparer approves their own entry).
+`failed` (the close stopped or an entry stayed a draft; the report artifact says why).
+
+A decision the service refuses before resuming (`close/service.py` `DecisionRefused`) leaves the task `input-required`, because the approval is not consumed. `close.approve` then answers error -32010 with HTTP 403 for `not_permitted_to_decide` (the caller is not an admin of the organization) and `preparer_cannot_decide`, and error -32602 for `invalid_decision` (an entry approved twice, approved and rejected at once, not in the package, or a package entry left undecided); the message starts with the code. The ledger's own `separation_of_duties` refusal remains as a second defence.
 
 Auth: the MCP server's verifier, bound to this server's own audience (`<HR_MCP_RESOURCE>/a2a`), so a token for the MCP
 server is refused here (Request for Comments (RFC) 8707). No token: 401 with a plain `WWW-Authenticate: Bearer`; a bad token, or one whose organization is unknown: 401 with `error="invalid_token"` (RFC 6750 section 3.1). Missing scope: HTTP 403, a `WWW-Authenticate: Bearer

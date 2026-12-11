@@ -16,7 +16,7 @@ The L4 Knowledge layer: finds chunks and facts the caller may read, ranks them, 
 
 ## How it is used
 
-`harness/tools/search_documents.py` calls `get_retriever().retrieve(req)`; `facts_sql.py` calls `get_fact_store().query(...)`; `api/app.py` reuses the predicate for `/documents`.
+`harness/tools/search_documents.py` calls `get_retriever().retrieve(req)`; `facts_sql.py` calls `get_fact_store().query(...)`; `api/routes/documents.py` reuses the predicate for `/documents`.
 
 ## Rules that hold here
 

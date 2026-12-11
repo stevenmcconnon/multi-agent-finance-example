@@ -10,8 +10,11 @@ talks in tasks. A task is a graph thread: its id is the thread id, so `tasks/get
   tasks/get            params {id}                                -> status        needs scope close:read
 (`tasks/get` is a method, not a skill, so the agent card lists two skills.)
 Task states: `input-required` = the package waits for an approver; `completed` = the period closed; `failed` = the
-close stopped (a reconciliation did not prove, a tool failed, or an entry stayed a draft, for example the preparer
-tried to approve their own entry: the report in the artifact names the refusal).
+close stopped (a reconciliation did not prove, a tool failed, or an entry stayed a draft).
+A decision the graph refuses before resuming leaves the task `input-required` and answers an error whose message starts
+with the refusal code: -32010 with HTTP 403 for `not_permitted_to_decide` (deciding needs the admin role) and
+`preparer_cannot_decide`; -32602 for `invalid_decision` (an entry approved twice, approved and rejected at once, not
+in the package, or a package entry left undecided: every entry is approved or rejected in one decision).
 
 Auth reuses the MCP server's verifier (`mcp_server.http.AudienceVerifier`: signature, expiry, issuer, `aud` bound to
 this server per Request for Comments (RFC) 8707) and its principal resolution (roles and groups from the database,
@@ -31,7 +34,8 @@ This server speaks protocol 0.3.0 (`message/send`, `tasks/get`, lowercase task s
 1.0.0 renamed the methods (`SendMessage`, `GetTask`) and the enum values (`TASK_STATE_INPUT_REQUIRED`) and dropped
 `kind`; a 1.0 client that sends no `A2A-Version` header is treated as 0.3 by that specification. Not served:
 streaming, push notifications, `tasks/cancel`, the authenticated extended card. The insufficient-scope code -32000
-is this server's own; the specification leaves authorization failures to HTTP (403, which is also returned).
+and the decision-refused code -32010 are this server's own; the specification leaves authorization failures to HTTP
+(403, which is also returned).
 """
 
 from __future__ import annotations
@@ -45,7 +49,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, ValidationError
 
-from ..close import graph
+from ..close import service
 from ..config import settings
 from ..contracts import Principal
 from ..harness.identity import InvalidToken
@@ -58,7 +62,7 @@ SCOPE_RUN, SCOPE_APPROVE, SCOPE_READ = "close:run", "close:approve", "close:read
 
 # JSON-RPC 2.0 errors, plus the A2A task-not-found code and one implementation-defined code.
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32700, -32600, -32601, -32602
-TASK_NOT_FOUND, UNSUPPORTED_OPERATION, INSUFFICIENT_SCOPE = -32001, -32004, -32000
+TASK_NOT_FOUND, UNSUPPORTED_OPERATION, INSUFFICIENT_SCOPE, DECISION_REFUSED = -32001, -32004, -32000, -32010
 
 SKILLS = [
     ("close.run", "Run month-end close", "Reconcile bank and payables, analyze variances, draft entries.", SCOPE_RUN),
@@ -213,16 +217,20 @@ def build_app(*, resolve: Resolver = resolve_principal) -> FastAPI:
                 run = RunInput(**data)
                 tid = uuid.uuid4().hex
                 owners[tid] = principal.org_id
-                return _task(await graph.start_close(principal, run.entity, run.period, tid))
+                return _task(await service.start_close(principal, run.entity, run.period, tid))
             approval = ApproveInput(**data)
             owned(approval.taskId, principal)
-            return _task(await graph.decide(principal, approval.taskId, approval.approved, approval.rejected))
+            return _task(await service.decide(principal, approval.taskId, approval.approved, approval.rejected))
         except ValidationError as exc:
             raise RpcError(INVALID_PARAMS, exc.errors()[0]["msg"]) from None
         except PermissionError:
             raise RpcError(TASK_NOT_FOUND, "task not found") from None
         except LookupError as exc:
             raise RpcError(UNSUPPORTED_OPERATION, str(exc)) from None
+        except service.DecisionRefused as exc:
+            if exc.code == "invalid_decision":
+                raise RpcError(INVALID_PARAMS, f"{exc.code}: {exc}") from None
+            raise RpcError(DECISION_REFUSED, f"{exc.code}: {exc}", status=403) from None
 
     async def dispatch(principal: Principal, scopes: list[str], method: str, params: dict[str, Any]) -> dict[str, Any]:
         if method == "message/send":
@@ -238,7 +246,7 @@ def build_app(*, resolve: Resolver = resolve_principal) -> FastAPI:
             return await send(principal, data)
         task_id = str(params.get("id", ""))
         owned(task_id, principal)
-        return _task(await graph.status(principal, task_id))
+        return _task(await service.status(principal, task_id))
 
     @app.get("/.well-known/agent-card.json")
     async def card() -> dict[str, Any]:

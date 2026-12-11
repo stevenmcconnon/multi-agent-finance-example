@@ -1,69 +1,53 @@
 """L6: one turn as a LangGraph StateGraph. This module is the SUPERVISOR: deterministic routing between the
-agents in team.py, checkpointed and replayable; every node is a thin call into the agent that owns the work.
+agents in agents/, checkpointed and replayable; every node is a thin call into the agent that owns the work.
 
   understand -> policy -> plan -> act (interrupt for write/money tools) -> generate -> verify -> answer | abstain
 
-The team (docs/CONTRACTS.md "The agent team"):
-  understand  Planner    (model)          classify the question (gateway.understand)
-  policy      Guard      (deterministic)  Cedar: may this principal get an answer at all; deny -> abstain
-  plan        Planner    (model)          picks tools (gateway.plan, Bedrock Converse tool use) from
-                                          `registry.specs_for(principal)`, so it only ever sees tools this
-                                          principal's roles may use; capped at the turn's tool-call budget.
-                                          An action request for a write tool NOT on that menu is planned here
-                                          without the model, so the door refuses it (Cedar, audited)
-  act         Researcher (deterministic)  every planned call goes through `harness.runner.run_tool` (Cedar,
-                                          idempotency, breaker, audit); facts_sql/search_documents results
-                                          become the evidence. A figure is answered from facts (the search is
-                                          the fallback when none come back); two periods of one concept get
-                                          their change from the calculator tool
-              Approver   (human)          a write/money call on the caller's menu first suspends the turn with
-                                          interrupt(), resumed by approve(); denied calls are skipped with a
-                                          `tool` event ok=False error="denied"
-  generate    Writer     (model)          answer from the evidence only; no evidence -> the model is never called
-  verify      Judge      (model)          second model pass; ungrounded -> one regeneration, then abstain
-  answer | abstain       (supervisor)     cited Answer | abstain. Every Answer carries `reason` and a sentence
-                                          a person can read for it (ABSTAIN_MESSAGES); the reason is audited
+The team is tabled in agents/__init__.py (docs/CONTRACTS.md "The agent team"). Notes per node:
+  plan      An action request for a write tool NOT on the caller's menu is planned here without the model, so the door
+            refuses it (Cedar, audited).
+  act       Every planned call goes through `harness.runner.run_tool`; a write/money call on the caller's menu first
+            suspends the turn with interrupt(), resumed by approve(); a denied call is a `tool` event ok=False.
+  generate  No evidence -> the model is never called.
+  verify    Ungrounded -> one regeneration, then abstain.
+  answer | abstain  Every Answer carries `reason` and a sentence a person can read for it (ABSTAIN_MESSAGES).
 
 Everything the model sees came back from `run_tool`. Models are reached through gateway/, Postgres only
-through the checkpointer; nothing here imports a vendor SDK. Entry points (run_turn, stream_turn, approve,
-replay) are pinned in docs/CONTRACTS.md.
+through the checkpointer; nothing here imports a vendor SDK.
 
-In production: AsyncPostgresSaver on the control-plane database; Bedrock proposes the tool calls.
-In this demo: the same saver (MemorySaver injectable for offline tests); with HR_MODEL_BACKEND=fake the
-plan is a deterministic heuristic (gateway/fake.py `plan_heuristic`), because the offline stub is not a model.
+It owns the state, the topology and the nodes. It deliberately does not own the injected dependencies and the
+checkpointer lifecycle (filing_assistant/wiring.py), the public run/stream/approve/replay and thread ownership
+(filing_assistant/service.py), the citation renumbering (filing_assistant/citations.py) or the evidence
+(filing_assistant/evidence.py).
+
+In production: Bedrock proposes the tool calls.
+In this demo: with HR_MODEL_BACKEND=fake the plan is a deterministic heuristic (gateway/fake.py `plan_heuristic`),
+because the offline stub is not a model.
 """
 
 from __future__ import annotations
 
-import logging
-import re
 import time
-from collections.abc import AsyncIterator, Iterator
 from dataclasses import asdict
 from typing import Any, TypedDict
 
-from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
-from langgraph.types import Command
 
 from ..authz import audit
-from ..config import settings
-from ..contracts import Answer, AnswerReason, Citation, ModelRole, Principal, TurnEvent, Verification
-from ..gateway import ABSTAIN_TEXT, get_gateway, take_notes
-from ..harness.budget import BudgetExceeded, TurnBudget
-from ..harness.registry import ToolRegistry
-from ..harness.tools import default_registry
-from ..interfaces import ModelGateway, ModelRefused
-from ..observability import usage
-from .team import Approver, Guard, Judge, Planner, Researcher, Writer, principal_of, status
-from .team import ev as _ev
-from .team import evidence as _evidence
-
-log = logging.getLogger(__name__)
+from ..contracts import Answer, AnswerReason, ModelRole, Verification
+from ..gateway import ABSTAIN_TEXT, take_notes
+from ..harness.budget import TurnBudget
+from ..interfaces import ModelRefused
+from . import wiring
+from .agents import Approver, Guard, Judge, Planner, Researcher, Writer
+from .agents.plumbing import ev as _ev
+from .agents.plumbing import principal_of, status
+from .citations import number_citations
+from .evidence import evidence as _evidence
+from .wiring import _gw, _reg
 
 MAX_GENERATE_ATTEMPTS = 2
-_CITE = re.compile(r"\[(\d+)\]")
 # What the reader is told when the turn does not answer, per Answer.reason (docs/CONTRACTS.md).
 ABSTAIN_MESSAGES = {
     "no_relevant_evidence": "None of the documents you are allowed to read answer that question.",
@@ -97,72 +81,8 @@ class TurnState(TypedDict, total=False):
     events: list[dict[str, Any]]  # this node's TurnEvents; read from `updates` stream mode
 
 
-# ---------- wiring (tests inject; the API calls startup()) ----------
-_gateway: ModelGateway | None = None
-_registry: ToolRegistry | None = None
-_checkpointer: BaseCheckpointSaver | None = None
-_saver_cm: Any = None
-_compiled: Any = None
-
-
-def configure(
-    *,
-    gateway: ModelGateway | None = None,
-    registry: ToolRegistry | None = None,
-    checkpointer: BaseCheckpointSaver | None = None,
-) -> None:
-    global _gateway, _registry, _checkpointer, _compiled
-    _gateway, _registry, _checkpointer, _compiled = gateway, registry, checkpointer, None
-
-
-def _gw() -> ModelGateway:
-    global _gateway
-    if _gateway is None:
-        _gateway = get_gateway()
-    return _gateway
-
-
-def _reg() -> ToolRegistry:
-    global _registry
-    if _registry is None:
-        _registry = default_registry()
-    return _registry
-
-
-async def startup() -> None:
-    """API boot: the Postgres checkpointer and its tables (idempotent).
-
-    In production (HR_MODE=aws): no checkpointer means no boot; the task dies and the ALB never routes to it.
-    In this demo (local): a per-process MemorySaver with a warning, so the API runs without Postgres.
-    """
-    global _checkpointer, _saver_cm, _compiled
-    if _checkpointer is None:
-        from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-
-        try:
-            _saver_cm = AsyncPostgresSaver.from_conn_string(settings.database_url)
-            saver = await _saver_cm.__aenter__()
-            await saver.setup()
-        except Exception as exc:
-            _saver_cm = None
-            if settings.hr_mode != "local":
-                raise RuntimeError(f"checkpointer unavailable: {exc}") from exc
-            log.warning("checkpointer unavailable (%s); local mode falls back to MemorySaver", exc)
-            saver = MemorySaver()
-        _checkpointer = saver
-        _compiled = None
-
-
-async def shutdown() -> None:
-    global _checkpointer, _saver_cm, _compiled
-    if _saver_cm is not None:
-        await _saver_cm.__aexit__(None, None, None)
-    _checkpointer = _saver_cm = _compiled = None
-
-
 def _graph() -> Any:
-    global _compiled
-    if _compiled is None:
+    if wiring._compiled is None:
         g = StateGraph(TurnState)
         for name, fn in (
             ("understand", understand),
@@ -184,8 +104,8 @@ def _graph() -> Any:
         g.add_conditional_edges("verify", after_verify, ["answer", "generate", "abstain"])
         for terminal in ("answer", "abstain"):
             g.add_edge(terminal, END)
-        _compiled = g.compile(checkpointer=_checkpointer or MemorySaver())
-    return _compiled
+        wiring._compiled = g.compile(checkpointer=wiring._checkpointer or MemorySaver())
+    return wiring._compiled
 
 
 # ---------- helpers ----------
@@ -360,32 +280,6 @@ def after_verify(state: TurnState) -> str:
     return "generate" if state["attempts"] < MAX_GENERATE_ATTEMPTS else "abstain"
 
 
-def number_citations(draft: str, evidence: list[tuple[str, Citation]]) -> tuple[str, list[Citation]]:
-    """The reader's view of the citations: markers renumbered 1..n in the order the answer uses them (the Writer
-    cites evidence by its position in the prompt, so a draft can say [7] and [8] with only two sources), and each
-    source's snippet set to the sentence that cites it when that sentence is a quotation of the source."""
-    order: list[int] = []
-    for n in _CITE.findall(draft):
-        if 0 < int(n) <= len(evidence) and int(n) not in order:
-            order.append(int(n))
-    if not order:
-        return draft, [c for _, c in evidence]
-    new = {old: i for i, old in enumerate(order, start=1)}
-    quoted: dict[int, str] = {}
-    pos = 0
-    for m in _CITE.finditer(draft):
-        said, pos = draft[pos : m.start()].strip(), m.end()
-        old_n = int(m.group(1))
-        if old_n in new and old_n not in quoted and said and said in " ".join(evidence[old_n - 1][0].split()):
-            quoted[old_n] = said[:300]
-    text = _CITE.sub(lambda m: f"[{new[int(m.group(1))]}]" if int(m.group(1)) in new else "", draft)
-    citations = [
-        evidence[o - 1][1].model_copy(update={"snippet": quoted[o]}) if o in quoted else evidence[o - 1][1]
-        for o in order
-    ]
-    return text, citations
-
-
 async def answer(state: TurnState) -> dict[str, Any]:
     text, citations = number_citations(state["draft"], _evidence(state))
     v = Verification(**state["verification"])
@@ -426,125 +320,3 @@ async def abstain(state: TurnState) -> dict[str, Any]:
 
 
 # ---------- entry points (docs/CONTRACTS.md) ----------
-def _initial(principal: Principal, question: str, thread_id: str) -> TurnState:
-    return {
-        "principal": principal.model_dump(mode="json"),
-        "question": question,
-        "thread_id": thread_id,
-        "started": time.time(),
-        "understood": {},
-        "policy": {},
-        "verification": {},
-        "chunks": [],
-        "facts": [],
-        "draft": "",
-        "answer": None,
-        "planned_tools": [],
-        "offered": [],
-        "declined": False,
-        "attempts": 0,
-        "budget": asdict(TurnBudget()),
-        "events": [],
-    }
-
-
-def _config(thread_id: str) -> dict[str, Any]:
-    return {"configurable": {"thread_id": thread_id}}
-
-
-async def _assert_owner(principal: Principal, thread_id: str) -> Any:
-    """A thread belongs to the principal who started it; anyone else gets PermissionError (API: 403)."""
-    snap = await _graph().aget_state(_config(thread_id))
-    owner = (snap.values or {}).get("principal")
-    if owner and (owner["user_id"] != principal.user_id or owner["org_id"] != str(principal.org_id)):
-        raise PermissionError(f"thread {thread_id} belongs to another principal")
-    return snap
-
-
-def _to_events(update: dict[str, Any]) -> Iterator[TurnEvent]:
-    for node, delta in update.items():
-        if node == "__interrupt__":
-            for intr in delta:
-                yield TurnEvent(type="hitl", data=intr.value)
-        else:
-            for e in (delta or {}).get("events", []):
-                yield TurnEvent(**e)
-
-
-async def _stream(inp: Any, thread_id: str) -> AsyncIterator[TurnEvent]:
-    try:
-        async for update in _graph().astream(inp, _config(thread_id), stream_mode="updates"):
-            for ev in _to_events(update):
-                yield ev
-    except BudgetExceeded as exc:
-        yield TurnEvent(type="error", data={"code": "budget_exceeded", "message": str(exc)})
-    except Exception as exc:
-        log.exception("turn failed thread=%s", thread_id)
-        yield TurnEvent(type="error", data={"code": type(exc).__name__, "message": str(exc)})
-
-
-async def run_turn(principal: Principal, question: str, thread_id: str) -> Answer:
-    await _assert_owner(principal, thread_id)
-    usage.begin("chat", principal, thread_id)
-    result = await _graph().ainvoke(_initial(principal, question, thread_id), _config(thread_id))
-    if result.get("answer"):
-        return Answer(**result["answer"])
-    snap = await _graph().aget_state(_config(thread_id))
-    pending: dict[str, Any] = next((i.value for t in snap.tasks for i in t.interrupts), {})
-    return Answer(
-        text=f"Approval required for {pending.get('tool')}; resume with approve().",
-        citations=[],
-        confidence=0.0,
-        abstained=True,
-        reason="approval_pending",
-        thread_id=thread_id,
-    )
-
-
-async def stream_turn(principal: Principal, question: str, thread_id: str) -> AsyncIterator[TurnEvent]:
-    await _assert_owner(principal, thread_id)
-    usage.begin("chat", principal, thread_id)
-    async for ev in _stream(_initial(principal, question, thread_id), thread_id):
-        yield ev
-
-
-async def approve(principal: Principal, thread_id: str, approved: bool, note: str | None) -> AsyncIterator[TurnEvent]:
-    snap = await _assert_owner(principal, thread_id)
-    usage.begin("chat", principal, thread_id)
-    if not any(t.interrupts for t in snap.tasks):
-        yield TurnEvent(type="error", data={"code": "nothing_pending", "message": "no approval is pending"})
-        return
-    # The write runs as the approver is NOW (roles may have changed while the thread waited), never as saved.
-    resume: Any = Command(
-        resume={"approved": approved, "note": note}, update={"principal": principal.model_dump(mode="json")}
-    )
-    async for ev in _stream(resume, thread_id):
-        yield ev
-
-
-async def replay(principal: Principal, thread_id: str) -> list[dict]:
-    await _assert_owner(principal, thread_id)
-    out: list[dict] = []
-    async for snap in _graph().aget_state_history(_config(thread_id)):
-        v = snap.values or {}
-        out.append(
-            {
-                "checkpoint_id": snap.config["configurable"]["checkpoint_id"],
-                "step": snap.metadata.get("step") if snap.metadata else None,
-                "node": v.get("node") or "__start__",
-                "state_summary": {
-                    "intent": (v.get("understood") or {}).get("intent"),
-                    "allowed": (v.get("policy") or {}).get("allow"),
-                    "chunks": len(v.get("chunks") or []),
-                    "facts": len(v.get("facts") or []),
-                    "attempts": v.get("attempts", 0),
-                    "planned_tools": [c["tool"] for c in v.get("planned_tools") or []],
-                    "answered": bool(v.get("answer")),
-                    "abstained": (v.get("answer") or {}).get("abstained"),
-                    "next": list(snap.next),
-                },
-                "at": snap.created_at,
-            }
-        )
-    out.reverse()
-    return out

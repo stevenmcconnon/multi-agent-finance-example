@@ -6,7 +6,7 @@ OpenTelemetry (OTel) traces and Prometheus metrics for the API; this is the in-a
 
 | File | What it owns |
 |---|---|
-| `otel.py` | `setup_tracing(private=False)`: one tracer provider exporting to the OTel collector and to Phoenix, plus the LangGraph spans; once per process, never fails startup. `setup_otel(app)`: that, plus FastAPI instrumentation (health checks excluded) and `/metrics`. `expose_metrics(app)`, `get_tracer(name)`, `privacy_processor()`. `record_tool_span()`: one TOOL span per guarded tool call, called by `harness/runner.py`; it never records the `memo`, `lines` or `source` arguments. |
+| `otel.py` | `setup_tracing()`: one tracer provider exporting to the OTel collector and to Phoenix, plus the LangGraph spans; once per process, never fails startup. Privacy is unconditional (the `private` argument is accepted and ignored): graph inputs and outputs are hidden and exception and status text is dropped on every span. `setup_otel(app)`: that, plus FastAPI instrumentation (health checks excluded) and `/metrics`. `expose_metrics(app)`, `get_tracer(name)`, `privacy_processor()`, `error_code()`. `record_tool_span()`: one TOOL span per guarded tool call, called by `harness/runner.py`; it never records the `memo`, `lines` or `source` arguments, and a failed call exports only a stable error code (for example `forbidden` or an exception type name), never the text after it. The full error stays in the audit row. |
 | `metrics.py` | The month-end close counters and the approval-wait histogram on the default Prometheus registry, plus `model_tokens_total` and `model_calls_total`. |
 | `usage.py` | `begin(use_case, principal, thread_id)` sets the run context once per run; `record_call()` (called by both gateways) writes the two counters, one LLM span and one `model.call` audit row; `cost_usd()`. |
 | `langsmith_tracing.py` | `setup_langsmith(private=False)`: exports the LangSmith environment only when `LANGSMITH_TRACING=true` AND a key is set; `private=True` (the close) also sets `LANGSMITH_HIDE_INPUTS` and `LANGSMITH_HIDE_OUTPUTS`. `langsmith_config(use_case, thread_id, otel_trace_id)`: tags and metadata for a run's config. |
@@ -14,10 +14,10 @@ OpenTelemetry (OTel) traces and Prometheus metrics for the API; this is the in-a
 
 ## How it is used
 
-- `api/app.py` calls `setup_otel(app)` once at import (the chat path; unchanged).
-- The close entry points call `setup_tracing(private=True)`: `a2a/app.py` and `mcp_server/http.py` in `build_app`, `close/cli.py` only with `--trace`, and a Temporal worker through `close/workflow.py` `tracing_interceptor()` (there is no worker file; the helper is what one needs).
-- `private=True` hides every graph node's input and output (the whole state: memos, amounts, the principal) and strips exception text and status text from every span, because LangGraph records the approval interrupt as an exception whose message is the whole package.
-- `close/graph.py` opens one root span per operation (`close.prepare`, `close.decide`) and increments the counters once, when a run finishes. `close/team.py` increments the guardrail counter where it writes its audit row. `close/ledger.py` sends a `traceparent` header to the Go ledger.
+- `api/app.py` calls `setup_otel(app)` once at import, which calls `setup_tracing()`; the chat API is private too.
+- The close entry points also call `setup_tracing(private=True)`: `a2a/app.py` and `mcp_server/http.py` in `build_app`, `close/cli.py` only with `--trace`, and a Temporal worker through `close/workflow.py` `tracing_interceptor()` (there is no worker file; the helper is what one needs).
+- Every span is private, in every process (`tests/test_trace_privacy_api.py`): each graph node's input and output (the whole state: memos, amounts, the principal) is hidden and exception text and status text are stripped to the exception type, because LangGraph records the approval interrupt as an exception whose message is the whole package. A tool error is exported as a stable code only (`tests/test_runner_error_trace.py`). `setup_langsmith(private=True)` is separate: it sets LangSmith's own hide switches.
+- `close/service.py` opens one root span per operation (`close.prepare`, `close.decide`) and increments the run counters once, when a run finishes. `close/presentation.py` increments the guardrail counter where it writes its audit row. `close/ledger.py` sends a `traceparent` header to the Go ledger.
 
 The collector config is `infra/otel/collector.yaml`; the Amazon Web Services (AWS) sidecar is `infra/terraform/modules/observability`.
 
@@ -63,13 +63,13 @@ The run stops at the `approve` node with an interrupt holding the package (the e
 
     {"approved": ["<entry id>", "..."], "rejected": {}, "approver": {"user_id": "carol", "org_id": "00000000-0000-0000-0000-000000000001", "org_slug": "acme", "groups": [], "roles": ["admin"]}}
 
-`approver` is Studio's own addition: the real entry points pass it beside the resume value (`close/graph.py` `decide`), and Studio's resume box takes one value, so `studio.py` moves it into state. Resume as the preparer (`alice`) and the ledger refuses every post: the entries stay drafts and the period stays open.
+`approver` is Studio's own addition: the real entry points pass it beside the resume value (`close/service.py` `decide`), and Studio's resume box takes one value, so `studio.py` moves it into state. Resume as the preparer (`alice`) and the ledger refuses every post: the entries stay drafts and the period stays open.
 
 Chat graph input is `{"principal": {...}, "question": "...", "thread_id": "..."}`. In this demo its tools are the calculator and ticket tools only, because search and facts need Postgres, so most filing questions abstain.
 
 ## Model usage and cost
 
-Every model call is recorded once, in `usage.record_call`, by the gateway that made it. The use case (`chat` or `close`) is set once per run by `agent/graph.py` and `close/graph.py` through a context variable, so no signature carries it; a call made outside any run is recorded as `unknown`, never dropped.
+Every model call is recorded once, in `usage.record_call`, by the gateway that made it. The use case (`chat` or `close`) is set once per run by `filing_assistant/service.py` and `close/service.py` through a context variable, so no signature carries it; a call made outside any run is recorded as `unknown`, never dropped.
 
 | Where | What |
 |---|---|

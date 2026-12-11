@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from botocore.exceptions import ClientError
-from finance_agents.close import graph
+from finance_agents.close import service, wiring
 from finance_agents.close import workflow as wf
 from finance_agents.close.ledger import MemoryLedger
 from finance_agents.close.tools import close_registry, demo_source
@@ -67,7 +67,7 @@ def sample(name: str, **labels: str) -> float:
 
 @pytest.fixture(autouse=True)
 def books(monkeypatch):
-    graph.configure(
+    wiring.configure(
         gateway=FakeGateway(),
         registry=close_registry(books=demo_source, ledger=MemoryLedger()),
         checkpointer=MemorySaver(),
@@ -75,7 +75,7 @@ def books(monkeypatch):
     )
     monkeypatch.setattr(wf, "DIRECTORY", {"alice": ALICE, "bob": BOB, "carol": CAROL})
     yield
-    graph.configure()
+    wiring.configure()
 
 
 class Rig:
@@ -94,7 +94,7 @@ class Rig:
         self.starts.append(thread_id)
         if self.fail:
             raise self.fail.pop(0)
-        return await graph.start_close(who, entity, period, thread_id)
+        return await service.start_close(who, entity, period, thread_id)
 
     def send(self, ev: BooksReady | str) -> str:
         return self.q.send(ev if isinstance(ev, str) else ev.model_dump_json())
@@ -296,7 +296,7 @@ async def test_a_good_event_starts_the_close_once_under_the_deterministic_thread
     rig.send(event())
     await rig.pump()
     assert rig.starts == [THREAD]
-    assert (await graph.status(ALICE, THREAD))["status"] == "awaiting_approval"
+    assert (await service.status(ALICE, THREAD))["status"] == "awaiting_approval"
     assert rig.q.depth() == 0 and rig.reasons() == [("started", "none")]
 
 
@@ -320,7 +320,7 @@ async def test_a_different_event_for_the_same_period_is_a_duplicate_too():
 
 async def test_a_crash_after_the_start_but_before_the_ack_is_not_a_second_start():
     rig = Rig()
-    await graph.start_close(ALICE, ENTITY, PERIOD, THREAD)  # the first delivery got this far, then the worker died
+    await service.start_close(ALICE, ENTITY, PERIOD, THREAD)  # the first delivery got this far, then the worker died
     rig.send(event())
     await rig.pump()
     assert rig.starts == [] and rig.reasons() == [("duplicate", "none")]
@@ -391,7 +391,7 @@ async def test_a_viewer_is_refused_acked_and_leaves_no_thread_behind():
     await rig.pump()
     assert rig.reasons() == [("refused", "not_permitted")]
     assert rig.q.depth() == 0 and rig.dlq.depth() == 0 and rig.starts == []  # an answer, not a failure
-    assert (await graph.status(ALICE, THREAD))["status"] == "unknown"  # a refused start must not poison the period
+    assert (await service.status(ALICE, THREAD))["status"] == "unknown"  # a refused start must not poison the period
     rig.send(event())  # the analyst's own event then runs
     await rig.pump()
     assert rig.starts == [THREAD]
@@ -410,9 +410,9 @@ async def test_an_unknown_or_revoked_user_does_not_run(monkeypatch):
 
 async def test_a_period_that_is_already_closed_is_refused_not_restarted():
     rig = Rig()
-    await graph.start_close(ALICE, ENTITY, PERIOD, THREAD)
-    ids = [e["id"] for e in (await graph.status(CAROL, THREAD))["package"]["entries"]]
-    assert (await graph.decide(CAROL, THREAD, ids))["status"] == "closed"
+    await service.start_close(ALICE, ENTITY, PERIOD, THREAD)
+    ids = [e["id"] for e in (await service.status(CAROL, THREAD))["package"]["entries"]]
+    assert (await service.decide(CAROL, THREAD, ids))["status"] == "closed"
     rig.send(event())
     await rig.pump()
     assert rig.reasons() == [("refused", "period_closed")] and rig.starts == [] and rig.dlq.depth() == 0
@@ -437,7 +437,7 @@ async def test_shutdown_finishes_the_message_in_flight_and_returns_the_rest():
 
     async def start_then_stop(who, entity, period, thread_id):
         stop.set()  # SIGTERM arrives while the first close is running
-        return await graph.start_close(who, entity, period, thread_id)
+        return await service.start_close(who, entity, period, thread_id)
 
     rig.worker.start = start_then_stop
     await rig.worker.run(stop)
@@ -519,8 +519,8 @@ async def test_a_redelivery_after_the_period_closed_is_a_duplicate_not_a_refusal
     ev = event()
     rig.send(ev)
     await rig.pump()
-    ids = [e["id"] for e in (await graph.status(CAROL, THREAD))["package"]["entries"]]
-    await graph.decide(CAROL, THREAD, ids)
+    ids = [e["id"] for e in (await service.status(CAROL, THREAD))["package"]["entries"]]
+    await service.decide(CAROL, THREAD, ids)
     rig.send(ev)  # the first ack was lost; the same event id arrives again, now for a closed period
     await rig.pump()
     assert rig.reasons() == [("started", "none"), ("duplicate", "none")]

@@ -19,7 +19,7 @@ The L5 Harness: who the caller is, which tools exist, and the one guarded door e
 
 ## How it is used
 
-`api/app.py` calls `identity.verify_token`. `agent/team.py` (Researcher) and `mcp_server/server.py` call `runner.run_tool(...)` with tools from `default_registry()`.
+`api/dependencies.py` calls `identity.verify_token`. `filing_assistant/agents/researcher.py` (Researcher) and `mcp_server/server.py` call `runner.run_tool(...)` with tools from `default_registry()`.
 
 ## Rules that hold here
 

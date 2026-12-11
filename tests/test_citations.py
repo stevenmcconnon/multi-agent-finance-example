@@ -2,8 +2,8 @@
 
 from uuid import uuid4
 
-from finance_agents.agent.graph import number_citations
 from finance_agents.contracts import Citation
+from finance_agents.filing_assistant.citations import number_citations
 
 
 def _ev(text: str) -> tuple[str, Citation]:

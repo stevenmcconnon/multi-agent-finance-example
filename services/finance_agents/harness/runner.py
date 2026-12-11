@@ -118,6 +118,7 @@ async def run_tool(
         return result
 
     tool = registry.get(call.tool)
+    # write and money both need a person's approval here; money's extra checks live in the tool (the ledger), not here
     if tool.spec.risk != RiskLevel.read and not approved:
         result = ToolResult(tool=call.tool, ok=False, error="approval_required")
         await _audit(principal, call, result, thread_id, started)

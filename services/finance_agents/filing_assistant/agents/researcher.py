@@ -1,14 +1,8 @@
-"""The agent team (docs/CONTRACTS.md "The agent team"). graph.py is the Supervisor that routes between them.
+"""Researcher (deterministic): runs the planned tool calls and collects the evidence (graph node `act`).
 
-  Guard       deterministic  Cedar `answer` decision, fail closed            (node policy)
-  Planner     model          understand the question, pick tools            (nodes understand, plan)
-  Researcher  deterministic  run the plan through run_tool, collect evidence (node act)
-  Approver    human          approve/deny write/money tools via interrupt   (inside act)
-  Writer      model          grounded draft from the evidence only          (node generate)
-  Judge       model          verify every claim; second model role          (node verify)
-
-Each agent is one small class with `name`, `kind` and the one method its node calls. The prompts live on the
-agent that owns them. Deterministic agents never see the gateway (tests/test_architecture.py pins this).
+It owns the order and fit of the calls, the facts-first rule for a figure, the calculator step for a change between two
+periods and the write outcomes. It deliberately never imports the model gateway (tests/test_architecture.py pins this)
+and never decides a permission: every call goes through `harness.runner.run_tool`.
 """
 
 from __future__ import annotations
@@ -16,195 +10,21 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import asdict
-from datetime import date
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar
 
-from langgraph.types import interrupt
-
-from ..authz import audit
-from ..contracts import (
-    AnswerReason,
-    Citation,
-    ModelRole,
-    Principal,
-    RiskLevel,
-    ToolCall,
-    ToolResult,
-    UnderstoodQuery,
-    Verification,
-)
-from ..gateway import ABSTAIN_TEXT, format_evidence
-from ..gateway.bedrock import extract_json
-from ..harness import runner
-from ..harness.budget import TurnBudget
-from ..harness.registry import ToolRegistry
-from ..interfaces import ModelGateway
+from ...contracts import AnswerReason, RiskLevel, ToolCall, ToolResult
+from ...harness import runner
+from ...harness.budget import TurnBudget
+from ...harness.registry import ToolRegistry
+from ..evidence import CONCEPT_LABELS, _money, _period
+from .approver import Approver
+from .plumbing import Kind, ev, principal_of, status
 
 if TYPE_CHECKING:
-    from .graph import TurnState
+    from ..graph import TurnState
 
-Kind = Literal["deterministic", "model", "human"]
 HITL_RISKS = {RiskLevel.write, RiskLevel.money}
 NUMERIC_INTENTS = {"numeric", "compare"}
-CONCEPT_LABELS = {
-    "Revenues": "revenue",
-    "RevenueFromContractWithCustomerExcludingAssessedTax": "revenue",
-    "NetIncomeLoss": "net income",
-    "Assets": "total assets",
-    "Liabilities": "total liabilities",
-    "StockholdersEquity": "stockholders' equity",
-    "EarningsPerShareDiluted": "diluted earnings per share",
-    "CashAndCashEquivalentsAtCarryingValue": "cash and cash equivalents",
-}
-
-
-def ev(type_: str, **data: Any) -> dict[str, Any]:
-    return {"type": type_, "data": data}
-
-
-def status(agent: Guard | Planner | Researcher | Writer | Judge, node: str, message: str) -> dict[str, Any]:
-    return ev("status", node=node, agent=agent.name, kind=agent.kind, message=message)
-
-
-def principal_of(state: TurnState) -> Principal:
-    return Principal(**state["principal"])
-
-
-def _money(value: float, unit: str, sign: str = "") -> str:
-    """A figure a person can read: USD in billions/millions, per-share values in dollars and cents, any other
-    unit as the raw value and unit. `sign="+"` prints an explicit plus (for a change)."""
-    mark = "-" if value < 0 else sign
-    if unit == "USD":
-        for size, word in ((1e9, "billion"), (1e6, "million")):
-            if abs(value) >= size:
-                return f"{mark}${abs(value) / size:,.2f} {word}"
-    if unit in ("USD", "USD/shares"):
-        return f"{mark}${abs(value):,.2f}"
-    return f"{mark}{abs(value):,.2f} {unit}"
-
-
-def _period(f: dict[str, Any]) -> str:
-    """A year-long duration reads "the fiscal year ended 2026-09-26"; a balance-sheet instant is the bare date."""
-    end, start = f.get("period_end"), f.get("period_start")
-    if not start or not end:
-        return str(end or "an unstated date")
-    days = (date.fromisoformat(str(end)[:10]) - date.fromisoformat(str(start)[:10])).days
-    return f"the fiscal year ended {end}" if days > 350 else f"the period {start} to {end}"
-
-
-def fact_line(f: dict[str, Any]) -> str:
-    """One XBRL fact as a sentence: readable figure first, the exact value and the concept in brackets."""
-    value, unit = float(f["value"]), f["unit"]
-    label = CONCEPT_LABELS.get(f["concept"], f["concept"])
-    when = f"for {_period(f)}" if f.get("period_start") else f"as of {_period(f)}"
-    exact = f"{value:,.0f}" if value.is_integer() else f"{value:,}"
-    figure = f"{_money(value, unit)} ({unit} {exact}; " if unit in ("USD", "USD/shares") else f"{exact} {unit} ("
-    return f"{f['entity']} {label} {when}: {figure}XBRL concept {f['concept']})."
-
-
-def evidence(state: TurnState) -> list[tuple[str, Citation]]:
-    """The Researcher's product, what the model may see: facts first (the exact number with its source row, then
-    any change the calculator computed from them), then retrieved chunks, each with its citation. Nothing else."""
-    items: list[tuple[str, Citation]] = []
-    for f in state.get("facts", []):
-        prov = f.get("provenance") or {}
-        text = f.get("line") or fact_line(f)
-        # The period is the fact's own: the `fy` in the provenance is the FILING's year, the same on every row.
-        when = f"period ended {f['period_end']}" if f.get("period_start") else f"as of {f['period_end']}"
-        items.append(
-            (
-                text,
-                Citation(
-                    document_id=f["document_id"],
-                    title=prov.get("title") or None,
-                    uri=str(prov.get("uri", "")),
-                    section=(
-                        "Calculator: derived from the two facts above"
-                        if f.get("line")
-                        else f"XBRL fact {f['concept']}, {when}"
-                    ),
-                    version=prov.get("version") or prov.get("accn") or None,
-                    snippet=text,
-                ),
-            )
-        )
-    for c in state.get("chunks", []):
-        items.append(
-            (
-                c["content"],
-                Citation(
-                    document_id=c["document_id"],
-                    chunk_id=c["id"],
-                    title=c.get("title"),
-                    uri=c.get("uri") or "",
-                    section=c.get("section"),
-                    version=c.get("version"),
-                    snippet=c["content"][:200],
-                ),
-            )
-        )
-    return items
-
-
-class Guard:
-    """Deterministic: may this principal get an answer at all (Cedar `answer` on Org::<org>), fail closed.
-
-    Identity is already a Principal by the time the graph runs: the API verified the token and resolved roles
-    and groups before run_turn/stream_turn; the Guard never reads a header or a prompt."""
-
-    name: ClassVar[str] = "Guard"
-    kind: ClassVar[Kind] = "deterministic"
-
-    async def decide(self, state: TurnState) -> dict[str, Any]:
-        p = principal_of(state)
-        d = await runner.authorizer().decide(p, "answer", f"Org::{p.org_id}", {"thread_id": state["thread_id"]})
-        return d.model_dump(mode="json")
-
-
-class Planner:
-    """Model: understands the question (role `understand`) and picks tools (role `plan`, Bedrock Converse tool
-    use) from the specs this principal's roles may use; the turn budget caps how many."""
-
-    name: ClassVar[str] = "Planner"
-    kind: ClassVar[Kind] = "model"
-
-    def __init__(self, gateway: ModelGateway, registry: ToolRegistry) -> None:
-        self.gateway, self.registry = gateway, registry
-
-    async def understand(self, question: str) -> UnderstoodQuery:
-        return await self.gateway.understand(question)
-
-    async def plan(self, state: TurnState) -> tuple[list[ToolCall], list[str]]:
-        """Returns (planned calls, names of the tools offered)."""
-        specs = self.registry.specs_for(principal_of(state))
-        calls = await self.gateway.plan(state["question"], UnderstoodQuery(**state["understood"]), specs)
-        budget = TurnBudget(**state["budget"])
-        return calls[: max(budget.tool_calls - budget.tool_calls_used, 0)], [t.name for t in specs]
-
-
-class Approver:
-    """Human: a write/money call stops at interrupt() until approve() resumes the thread with the decision."""
-
-    name: ClassVar[str] = "Approver"
-    kind: ClassVar[Kind] = "human"
-
-    async def ask(self, state: TurnState, call: ToolCall) -> bool:
-        decision = interrupt(
-            {
-                "tool": call.tool,
-                "arguments": call.arguments,
-                "reason": "write tool: a human must approve before it runs",
-            }
-        )
-        approved = isinstance(decision, dict) and bool(decision.get("approved"))
-        note = decision.get("note") if isinstance(decision, dict) else None
-        await audit.record(
-            "hitl",
-            principal_of(state),
-            {"tool": call.tool, "arguments": call.arguments, "approved": approved, "note": note},
-            state["thread_id"],
-        )
-        return approved
 
 
 class Researcher:
@@ -421,71 +241,3 @@ class Researcher:
             "events": [status(self, "act", message), *events, *calc_events],
         }
         return update, outcomes
-
-
-class Writer:
-    """Model (role `generate`): a draft from the numbered evidence only, every sentence cited by index."""
-
-    name: ClassVar[str] = "Writer"
-    kind: ClassVar[Kind] = "model"
-    SYSTEM = (
-        "Answer the question using ONLY the numbered evidence. Cite every sentence with its evidence index "
-        f"like [1]. If the evidence does not answer the question, reply exactly: {ABSTAIN_TEXT}"
-    )
-
-    def __init__(self, gateway: ModelGateway) -> None:
-        self.gateway = gateway
-
-    async def draft(self, state: TurnState, items: list[tuple[str, Citation]]) -> tuple[str, int]:
-        """Returns (draft text, tokens used). The caller guarantees `items` is non-empty."""
-        system = self.SYSTEM
-        unsupported = (state.get("verification") or {}).get("unsupported_claims") or []
-        if unsupported:
-            system += "\nYour previous draft made claims the evidence does not support; drop them: " + " | ".join(
-                unsupported
-            )
-        prompt = f"QUESTION: {state['question']}\n\nEVIDENCE:\n{format_evidence([t for t, _ in items])}"
-        text, usage = await self.gateway.complete(ModelRole.generate, system, [{"role": "user", "content": prompt}])
-        return text, usage.input_tokens + usage.output_tokens
-
-
-class Judge:
-    """Model (role `verify`, the second, cheaper model): checks every sentence of the draft against the evidence.
-    An unreadable verdict is a failed verification, never a pass."""
-
-    name: ClassVar[str] = "Judge"
-    kind: ClassVar[Kind] = "model"
-    SYSTEM = (
-        "Check every sentence of ANSWER against EVIDENCE. Reply with JSON only: "
-        '{"grounded": bool, "confidence": number 0..1, "unsupported_claims": [str]}'
-    )
-
-    def __init__(self, gateway: ModelGateway) -> None:
-        self.gateway = gateway
-
-    async def verify(self, state: TurnState, items: list[tuple[str, Citation]]) -> tuple[Verification, int]:
-        """Returns (verification, tokens used)."""
-        prompt = f"ANSWER:\n{state['draft']}\n\nEVIDENCE:\n{format_evidence([t for t, _ in items])}"
-        text, usage = await self.gateway.complete(
-            ModelRole.verify,
-            self.SYSTEM,
-            [{"role": "user", "content": prompt}],
-            max_tokens=400,
-            json_schema=Verification.model_json_schema(),
-        )
-        try:
-            parsed = extract_json(text)
-            v = Verification(
-                grounded=bool(parsed.get("grounded")),
-                confidence=float(parsed.get("confidence", 0)),
-                unsupported_claims=[str(c) for c in parsed.get("unsupported_claims", [])],
-                verifier_model=usage.model,
-            )
-        except Exception as exc:
-            v = Verification(
-                grounded=False,
-                confidence=0.0,
-                unsupported_claims=[f"verifier output unreadable: {exc}"],
-                verifier_model=usage.model,
-            )
-        return v, usage.input_tokens + usage.output_tokens

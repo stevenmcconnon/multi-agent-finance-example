@@ -24,12 +24,15 @@ from typing import Any
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import MemorySaver
 
-from .agent import graph as chat
 from .authz import audit
 from .close import graph as close
+from .close import wiring as close_wiring
 from .close.ledger import MemoryLedger
 from .close.tools import close_registry, demo_source
 from .contracts import Principal
+from .filing_assistant import graph as chat
+from .filing_assistant import service as chat_service
+from .filing_assistant import wiring as chat_wiring
 from .gateway import FakeGateway
 from .harness import runner
 from .harness.registry import ToolRegistry
@@ -54,7 +57,7 @@ _understand = chat.understand
 async def _understand_from_minimal(state: chat.TurnState) -> dict[str, Any]:
     """Studio input is `{principal, question, thread_id}`. The rest of a turn's starting state (a clock-based deadline
     among it) is what `run_turn` builds, so it is filled here instead of typed into a box where it would go stale."""
-    start = chat._initial(Principal(**state["principal"]), state["question"], state["thread_id"])
+    start = chat_service._initial(Principal(**state["principal"]), state["question"], state["thread_id"])
     full: Any = {**start, **state}
     return {**{k: v for k, v in start.items() if k not in state}, **await _understand(full)}
 
@@ -66,13 +69,13 @@ def build_chat_graph(checkpointer: BaseCheckpointSaver | None = None) -> Any:
         "registry": ToolRegistry([CalculatorTool(), CreateTicketTool()]),
         "checkpointer": MemorySaver(),
     }
-    chat.configure(**wiring)
+    chat_wiring.configure(**wiring)
     chat.understand = _understand_from_minimal  # graph.py's builder reads this name when it compiles; restored below
     try:
         compiled = chat._graph()
     finally:
         chat.understand = _understand
-        chat.configure(**wiring)  # drops the cached graph that holds the Studio node; the wiring stays
+        chat_wiring.configure(**wiring)  # drops the cached graph that holds the Studio node; the wiring stays
     return compiled.builder.compile(checkpointer=checkpointer)
 
 
@@ -96,13 +99,13 @@ def build_close_graph(checkpointer: BaseCheckpointSaver | None = None) -> Any:
         "checkpointer": MemorySaver(),
         "books": demo_source,
     }
-    close.configure(**wiring)
+    close_wiring.configure(**wiring)
     close.approve = _approve_as_typed  # graph.py's builder reads this name when it compiles; restored below
     try:
         compiled = close._graph()
     finally:
         close.approve = _approve
-        close.configure(**wiring)  # drops the cached graph that holds the Studio node; the wiring stays
+        close_wiring.configure(**wiring)  # drops the cached graph that holds the Studio node; the wiring stays
     return compiled.builder.compile(checkpointer=checkpointer)
 
 

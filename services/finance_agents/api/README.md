@@ -1,12 +1,17 @@
 # api/
 
-An L7 entry point: the HTTP API the web app calls. It calls into L5 (identity, guardrails) and L6 (the agent graph) and holds no rule of its own.
+An L7 entry point: the HTTP API the web app calls. It calls into L5 (identity, guardrails) and L6 (the filing graph and the close service) and holds no rule of its own.
 
 ## Files
 
 | File | What it owns |
 |---|---|
-| `app.py` | The FastAPI app: lifespan boot, CORS (Cross-Origin Resource Sharing), bearer-token dependency, and every route. |
+| `app.py` | The FastAPI app: lifespan boot, CORS (Cross-Origin Resource Sharing), tracing, and the router includes. No route. |
+| `dependencies.py` | The bearer-token dependency (`current_principal`, `Caller`) and the per-principal rate limit. |
+| `routes/system.py` | `/healthz`, `/config`, `/auth/dev-token`, `/me`. |
+| `routes/chat.py` | `/chat`, `/chat/{thread_id}/approve`, `/threads/{thread_id}/replay`, with the guardrails and server-sent events (SSE) framing. |
+| `routes/documents.py` | `/documents`, by the retrieval ACL predicate. |
+| `routes/close.py` | `/close`, `/close/{thread_id}`, `/close/{thread_id}/decide`. |
 | `__init__.py` | Package marker. |
 
 Routes: `GET /healthz`, `GET /metrics`, `GET /config`, `POST /auth/dev-token`, `GET /me`, `POST /chat` (server-sent events, SSE), `POST /chat/{thread_id}/approve`, `GET /threads/{thread_id}/replay`, `GET /documents`.
@@ -29,10 +34,11 @@ precedes `answer` for output.
   output checks redact again and flag uncited prose. Both appear as `guardrail` events.
 - `/chat` and `/chat/{thread_id}/approve` share a per-principal Redis rate limit and return 429 with
   `Retry-After`; Redis failure allows the authenticated request and logs a warning.
+- Deciding a close (`POST /close/{thread_id}/decide`): a refusal from `close/service.py` is a 403 for `not_permitted_to_decide` (the caller is not an admin of the organization) or `preparer_cannot_decide`, and a 422 for `invalid_decision` (an entry approved twice, approved and rejected at once, or not in the package), each with `{"detail": {"code", "message"}}`. A refusal is audited and does not consume the approval, so the close keeps waiting (`tests/test_close_decide_authz.py`).
 - Input limits and guardrail behavior are tested in `tests/test_api.py` and `tests/test_guardrails.py`.
 
 ## Read next
 
-- [`../agent/README.md`](../agent/README.md).
+- [`../filing_assistant/README.md`](../filing_assistant/README.md).
 - [`../../docs/CONTRACTS.md`](../../../docs/CONTRACTS.md), the pinned routes.
 - [`../../../docs/GUARDRAILS.md`](../../../docs/GUARDRAILS.md), the control inventory.

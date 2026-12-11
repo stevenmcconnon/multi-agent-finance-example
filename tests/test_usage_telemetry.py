@@ -8,13 +8,13 @@ import contextvars
 import json
 
 import pytest
-from finance_agents.agent import graph as chat
-from finance_agents.close import graph as close
-from finance_agents.close import versions
+from finance_agents.close import service, versions, wiring
 from finance_agents.close.ledger import MemoryLedger
 from finance_agents.close.tools import close_registry, demo_source
 from finance_agents.config import settings
 from finance_agents.contracts import ModelRole
+from finance_agents.filing_assistant import service as chat
+from finance_agents.filing_assistant import wiring as chat_wiring
 from finance_agents.gateway import FakeGateway
 from finance_agents.gateway.bedrock import BedrockGateway
 from finance_agents.harness.registry import ToolRegistry
@@ -44,19 +44,19 @@ def calls(use_case: str, task: str, outcome: str = "ok") -> float:
 @pytest.fixture(autouse=True)
 def reset_graphs():
     yield
-    close.configure()
-    chat.configure()
+    wiring.configure()
+    chat_wiring.configure()
 
 
 async def test_a_close_records_exactly_the_calls_the_analyst_made(offline):
     before = calls("close", "generate"), calls("close", "verify")
-    close.configure(
+    wiring.configure(
         gateway=FakeGateway(),
         registry=close_registry(books=demo_source, ledger=MemoryLedger()),
         checkpointer=MemorySaver(),
         books=demo_source,
     )
-    out = await close.start_close(ALICE, "acme-us", "2026-11", "t-usage-close")
+    out = await service.start_close(ALICE, "acme-us", "2026-11", "t-usage-close")
     explained = len(out["package"]["commentary"])  # one flagged variance in the demo month
     assert explained == 1
     made = rows(offline)
@@ -70,7 +70,7 @@ async def test_a_close_records_exactly_the_calls_the_analyst_made(offline):
 
 
 async def test_a_close_run_tags_its_model_calls_with_the_release_it_was_assigned(offline):
-    close.configure(
+    wiring.configure(
         gateway=FakeGateway(),
         registry=close_registry(books=demo_source, ledger=MemoryLedger()),
         checkpointer=MemorySaver(),
@@ -78,7 +78,7 @@ async def test_a_close_run_tags_its_model_calls_with_the_release_it_was_assigned
     )
     versions.configure(versions.Rollout(pins={str(ORG): "v2"}), lambda: {"v1", "v2"})
     try:
-        await close.start_close(ALICE, "acme-us", "2026-11", "t-usage-release")
+        await service.start_close(ALICE, "acme-us", "2026-11", "t-usage-release")
     finally:
         versions.configure()
     made = rows(offline)
@@ -92,7 +92,7 @@ async def test_a_chat_turn_records_under_chat(offline):
     registry = ToolRegistry(
         [SearchDocumentsTool(_Retriever()), FactsSqlTool(_Facts()), CalculatorTool(), CreateTicketTool()]
     )
-    chat.configure(gateway=FakeGateway(), registry=registry, checkpointer=MemorySaver())
+    chat_wiring.configure(gateway=FakeGateway(), registry=registry, checkpointer=MemorySaver())
     question = "What did AAPL say about net sales in 2023?"
     await chat.run_turn(ALICE, question, "t-usage-chat")
     made = rows(offline)

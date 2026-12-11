@@ -6,7 +6,7 @@ from __future__ import annotations
 import os
 
 import pytest
-from finance_agents.close import CLOSE_AGENT_VERSION
+from finance_agents.close import CLOSE_AGENT_VERSION, service
 from finance_agents.config import settings
 from finance_agents.observability.langsmith_tracing import langsmith_config, setup_langsmith
 from langsmith import utils as ls_utils
@@ -77,8 +77,8 @@ def test_the_close_graph_config_carries_the_langsmith_tags_and_no_person():
 
     from finance_agents.close import graph
 
-    config = graph._config("t-1", "a" * 32)
-    assert config["configurable"] == {"thread_id": "t-1"}
+    config = service._config("t-1", "a" * 32)
+    assert config["configurable"] == {"thread_id": "close:t-1"}  # the checkpoint key; the plain id is in metadata
     assert config["tags"] == ["use_case:close"]
     assert config["metadata"] == {
         "use_case": "close",
@@ -87,7 +87,7 @@ def test_the_close_graph_config_carries_the_langsmith_tags_and_no_person():
         "otel_trace_id": "a" * 32,
     }
     assert "organization" not in str(config) and "user" not in str(config["metadata"])  # those stay in the audit table
-    assert "otel_trace_id" not in graph._config("t-1")["metadata"]  # tracing off: no trace id to name
+    assert "otel_trace_id" not in service._config("t-1")["metadata"]  # tracing off: no trace id to name
     src = Path(graph.__file__).parents[1]
     entry_points = [p for p in src.rglob("*.py") if "setup_tracing(private=True)" in p.read_text()]
     assert {p.name for p in entry_points} >= {"app.py", "http.py", "cli.py", "workflow.py"}

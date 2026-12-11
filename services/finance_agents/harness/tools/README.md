@@ -18,5 +18,5 @@ passes (`tests/test_harness.py::test_write_tool_needs_explicit_approval`). Addin
 file here, a Cedar action in `db/policies/schema.cedarschema` and `tools.cedar`, and one test.
 
 In production: tools call real systems (ticketing, email, payments) behind the same door, with the
-`money` risk level requiring approval plus a second-model check. In this demo: the `money` level is reserved and no tool uses it; `create_ticket` writes an
-audit row, because the point is the gate, not the ticket.
+`money` risk level requiring approval plus the tool's own deterministic validation (no second model). In this demo: the filing assistant's `create_ticket` is a `write` tool that writes an
+audit row, because the point is the gate, not the ticket; the close's `post_journal_entry` is the one `money` tool, validated by the ledger's rules.

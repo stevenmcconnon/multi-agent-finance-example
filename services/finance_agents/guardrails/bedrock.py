@@ -2,7 +2,7 @@
 
 Two uses: `converse_guardrail_config()` is spliced into every Converse call by gateway/bedrock.py, and
 `BedrockGuardrail.apply()` runs the standalone ApplyGuardrail check on the user's question (INPUT) and
-the final answer (OUTPUT) from api/app.py.
+the final answer (OUTPUT) from api/routes/chat.py.
 
 In production: the guardrail in infra/terraform/modules/guardrails (content filters, PII anonymized,
   an "investment advice" denied topic) runs on every model call and on both ends of the turn.

@@ -15,7 +15,7 @@ from the event's ids when the message is handled, never from the event's age.
 In production: the start is a Temporal client call (`close.workflow.start`, workflow id = the thread id below, so
     Temporal itself refuses a second start), the processed-event ledger is a conditional write in a table with a
     time-to-live longer than the queue's retention, and the directory is the identity provider.
-In this demo: `graph.start_close` runs in this process, the ledger is a dict, and the directory is the seeded
+In this demo: `service.start_close` runs in this process, the ledger is a dict, and the directory is the seeded
     identities in close/workflow.py, because the demo must run with no Temporal server, table or cloud account.
 """
 
@@ -32,7 +32,7 @@ from opentelemetry.propagate import extract
 from opentelemetry.trace import Link, get_current_span
 
 from ..authz import audit
-from ..close import graph
+from ..close import service
 from ..close import workflow as wf
 from ..contracts import Principal
 from ..harness import runner
@@ -74,7 +74,7 @@ class Worker:
     ):
         self.queue, self.max_receives, self.backoff_base = queue, max_receives, backoff_base
         self.handler_timeout, self.wait_seconds = handler_timeout, wait_seconds
-        self.start: Starter = start or graph.start_close
+        self.start: Starter = start or service.start_close
         # shortcut: a process-local ledger and log; two workers would each hold their own. Upgrade to a conditional
         # write in a shared table before running more than one worker (ADR 0014).
         self.processed: dict[str, str] = {}
@@ -124,7 +124,7 @@ class Worker:
             return "refused", who
         if str(ev.event_id) in self.processed:
             return "duplicate", "none"
-        existing = (await graph.status(who, thread_id))["status"]
+        existing = (await service.status(who, thread_id))["status"]
         if existing == "closed":
             return "refused", "period_closed"
         # A failed run drafted nothing and start_close replaces it, so it is not a duplicate.

@@ -1,7 +1,7 @@
 """Deterministic output checks on the final answer: PII redaction, and `uncited` when an ANSWER (reason
 `answered`) carries prose but no citation. An abstention or an action outcome has nothing to cite and is never
-flagged. The Judge (agent/graph.py verify) normally prevents an uncited answer; this is the belt to its braces
-and only flags, the answer still streams."""
+flagged. The Judge (filing_assistant/graph.py verify node) normally prevents an uncited answer; this is the belt to its
+braces and only flags, the answer still streams."""
 
 from __future__ import annotations
 

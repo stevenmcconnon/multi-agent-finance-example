@@ -77,7 +77,7 @@ class Settings(BaseSettings):
     hr_recon_engine: str = "python"  # python | rust
     hr_recon_bin: str = "services/recon-rs/target/release/recon"
     hr_mcp_resource: str = "http://localhost:8765"  # this MCP server's OAuth resource identifier
-    # Attention ranking (close/anomaly.py, ADR 0013): baseline | isolation_forest | off. Empty = the measured default,
+    # Attention ranking (close/anomaly/, ADR 0013): baseline | isolation_forest | off. Empty = the measured default,
     # isolation_forest, which needs the optional `ml` extra; without it there is no score and a note, never an error.
     hr_attention_scorer: str = ""
     # Where the close's `search_documents` reads the finance policies (close/policies.py, ADR 0017): offline = the
@@ -86,7 +86,7 @@ class Settings(BaseSettings):
     # Agent-version rollout table (close/versions.py, ADR 0016), JSON:
     # {"percent": {"v2": 20}, "pins": {"<org id>": "v1"}, "kill_switch": false}. Empty = no experiment.
     hr_close_rollout: str = ""
-    # Close memory (close/memory.py, ADR 0015): "postgres" stores what controllers decided in `close_memory`;
+    # Close memory (close/memory/, ADR 0015): "postgres" stores what controllers decided in `close_memory`;
     # anything else keeps it in this process only.
     hr_close_memory: str = ""
     # Close event intake (events/, ADR 0014): the SQS queue URLs `events serve` and `events redrive` use. Empty = unset.

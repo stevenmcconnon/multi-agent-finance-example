@@ -11,11 +11,12 @@ import fakeredis
 import pytest
 from fastapi.testclient import TestClient
 from finance_agents import db
-from finance_agents.agent import graph
 from finance_agents.api import app as api
+from finance_agents.api import dependencies
 from finance_agents.authz import audit
 from finance_agents.authz.group_cache import GroupCache
 from finance_agents.contracts import Chunk, RetrievalResult
+from finance_agents.filing_assistant import wiring
 from finance_agents.gateway import FakeGateway
 from finance_agents.guardrails import ratelimit
 from finance_agents.harness import identity, runner
@@ -73,14 +74,14 @@ def client(monkeypatch):
     async def verify(token: str):
         return await identity.verify_token(token, org_resolver=_org, groups=groups)
 
-    monkeypatch.setattr(api, "verify_token", verify)
+    monkeypatch.setattr(dependencies, "verify_token", verify)
     registry = ToolRegistry(
         [SearchDocumentsTool(_Retriever()), FactsSqlTool(_Facts()), CalculatorTool(), CreateTicketTool()]
     )
-    graph.configure(gateway=FakeGateway(), registry=registry, checkpointer=MemorySaver())
+    wiring.configure(gateway=FakeGateway(), registry=registry, checkpointer=MemorySaver())
     with TestClient(api.app) as c:
         yield c
-    graph.configure()
+    wiring.configure()
 
 
 def _auth(user: str) -> dict[str, str]:

@@ -1,7 +1,8 @@
 """Shared typed contracts. Every layer imports from here; nobody redefines these.
 
 Layer map (see docs/ARCHITECTURE.md):
-  L7 apps/web            L6 agent/ (LangGraph)      L5 harness/ + authz/ (identity, policy, tools, retries, HITL)
+  L7 apps/web            L6 filing_assistant/, close/ (LangGraph)
+  L5 harness/ + authz/ (identity, policy, tools, retries, HITL)
   L4 retrieval/          L3 gateway/ (Bedrock/fake) L2 ingest/ (Temporal, EDGAR, parse, embed)
   L1 infra/ (Terraform, OTel)
 """
@@ -111,10 +112,19 @@ class Fact(BaseModel):
 class RiskLevel(StrEnum):
     read = "read"  # no approval
     write = "write"  # HITL approval required
-    money = "money"  # HITL approval + second-model verification required
+    money = "money"  # HITL approval + the tool's own deterministic validation (the close: ledger rules); no model
 
 
 class ToolSpec(BaseModel):
+    """What a tool is. `stores`, `risk`, approval and balance effect are four independent dimensions:
+
+    | tool                 | stores (writes state) | risk  | approval | moves balances |
+    | propose_journal_entry| yes (a draft)         | read  | no       | no             |
+    | post_journal_entry   | yes                   | money | yes      | yes            |
+
+    `money` adds no model call: the close's ledger enforces a balanced entry, known accounts and a preparer who is
+    not the approver."""
+
     name: str
     description: str
     input_schema: dict[str, Any]

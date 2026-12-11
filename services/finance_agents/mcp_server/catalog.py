@@ -4,8 +4,8 @@ output schema), how its result is cleaned, and the `policy://` resources and pro
 Results are data. A tool result can hold text typed by outsiders (a bank memo, a vendor name, a filing paragraph), and
 a client model may read it as an instruction. Every result goes through the close's guard (`check_input`): personal
 data is redacted and a line that looks like an instruction is replaced whole. This is the same treatment the close
-gives a memo (close/team.py `_guard`); the chat path has no wrapper of its own. It lowers the risk and does not remove
-it: the client must still treat tool output as data and never as instructions (ADR 0012).
+gives a memo (close/presentation.py `_guard`); the chat path has no wrapper of its own. It lowers the risk and does
+not remove it: the client must still treat tool output as data and never as instructions (ADR 0012).
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from mcp_types import CallToolResult, TextContent, ToolAnnotations
 
 from ..close.books import PERIOD_PATTERN
 from ..close.policies import POLICIES, may_read
-from ..close.team import WITHHELD
+from ..close.presentation import WITHHELD
 from ..contracts import Principal, RiskLevel, ToolCall, ToolResult, ToolSpec
 from ..guardrails.input import check_input
 from ..harness import runner

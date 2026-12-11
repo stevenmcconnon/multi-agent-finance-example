@@ -10,7 +10,7 @@ from uuid import UUID
 
 import pytest
 from finance_agents.close import books as bk
-from finance_agents.close import graph
+from finance_agents.close import graph, service, wiring
 from finance_agents.close.ledger import MemoryLedger
 from finance_agents.close.tools import close_registry, demo_source
 from finance_agents.contracts import Principal
@@ -35,7 +35,7 @@ CARD = "4111 1111 1111 1111"
 
 
 def setup(source=demo_source) -> None:
-    graph.configure(
+    wiring.configure(
         gateway=FakeGateway(),
         registry=close_registry(books=source, ledger=MemoryLedger()),
         checkpointer=MemorySaver(),
@@ -46,7 +46,7 @@ def setup(source=demo_source) -> None:
 @pytest.fixture(autouse=True)
 def reset_graph():
     yield
-    graph.configure()
+    wiring.configure()
 
 
 @pytest.fixture
@@ -90,8 +90,8 @@ def root_of(span, finished):
 
 
 async def full_close(thread: str = "t1"):
-    started = await graph.start_close(ALICE, ENTITY, PERIOD, thread)
-    done = await graph.decide(CAROL, thread, [e["id"] for e in started["package"]["entries"]])
+    started = await service.start_close(ALICE, ENTITY, PERIOD, thread)
+    done = await service.decide(CAROL, thread, [e["id"] for e in started["package"]["entries"]])
     return started, done
 
 
@@ -164,8 +164,8 @@ async def test_a_retried_prepare_joins_the_first_attempts_trace(spans, monkeypat
 
     monkeypatch.setattr(graph.Reviewer, "check", check)
     with pytest.raises(RuntimeError):
-        await graph.start_close(ALICE, ENTITY, PERIOD, "t1")
-    out = await graph.start_close(ALICE, ENTITY, PERIOD, "t1")
+        await service.start_close(ALICE, ENTITY, PERIOD, "t1")
+    out = await service.start_close(ALICE, ENTITY, PERIOD, "t1")
     first, second = [s for s in spans.get_finished_spans() if s.name == "close.prepare"]
     assert first.context.trace_id == second.context.trace_id == int(out["trace_id"], 16)
     assert second.parent.span_id == first.context.span_id and second.attributes["close.resumed"] is True
@@ -174,7 +174,7 @@ async def test_a_retried_prepare_joins_the_first_attempts_trace(spans, monkeypat
 # ---------- resume after a crash (the retried Temporal prepare activity) ----------
 async def test_start_close_after_a_crash_resumes_to_the_same_package(monkeypatch):
     setup()
-    clean = (await graph.start_close(ALICE, ENTITY, PERIOD, "ok"))["package"]
+    clean = (await service.start_close(ALICE, ENTITY, PERIOD, "ok"))["package"]
 
     setup()
     real, calls = graph.Analyst.review, {"n": 0}
@@ -187,8 +187,8 @@ async def test_start_close_after_a_crash_resumes_to_the_same_package(monkeypatch
 
     monkeypatch.setattr(graph.Analyst, "review", once_broken)
     with pytest.raises(RuntimeError):
-        await graph.start_close(ALICE, ENTITY, PERIOD, "retry")
-    out = await graph.start_close(ALICE, ENTITY, PERIOD, "retry")
+        await service.start_close(ALICE, ENTITY, PERIOD, "retry")
+    out = await service.start_close(ALICE, ENTITY, PERIOD, "retry")
     assert out["status"] == "awaiting_approval" and out["package"] == clean
 
 
@@ -225,24 +225,24 @@ def findings_now() -> dict[tuple[str, str], float]:
 
 async def test_a_workflow_measured_wait_is_what_the_histogram_records():
     setup()
-    started = await graph.start_close(ALICE, ENTITY, PERIOD, "t1")
+    started = await service.start_close(ALICE, ENTITY, PERIOD, "t1")
     before = sample("close_approval_wait_seconds_sum")
-    await graph.decide(CAROL, "t1", [e["id"] for e in started["package"]["entries"]], waited_seconds=7200.0)
+    await service.decide(CAROL, "t1", [e["id"] for e in started["package"]["entries"]], waited_seconds=7200.0)
     assert sample("close_approval_wait_seconds_sum") == before + 7200.0
 
 
 async def test_a_blocked_close_counts_as_blocked_once():
     setup(changed(lambda b: setattr(b, "bank_opening_cents", b.bank_opening_cents + 5_000)))
     before = sample("close_runs_total", status="blocked")
-    out = await graph.start_close(ALICE, ENTITY, PERIOD, "t1")
+    out = await service.start_close(ALICE, ENTITY, PERIOD, "t1")
     assert out["status"] == "blocked"
     assert sample("close_runs_total", status="blocked") == before + 1
-    await graph.start_close(ALICE, ENTITY, PERIOD, "t1")  # the retry of a finished start counts nothing
+    await service.start_close(ALICE, ENTITY, PERIOD, "t1")  # the retry of a finished start counts nothing
     assert sample("close_runs_total", status="blocked") == before + 1
 
 
 async def test_a_withheld_explanation_is_counted_and_carried_to_the_span(spans):
-    graph.configure(
+    wiring.configure(
         gateway=_LaxVerifier(
             "Software expense rose $9,999.00 [1]."
         ),  # a figure the evidence lacks: the gate withholds it
@@ -266,7 +266,7 @@ async def test_guardrail_hits_are_counted_by_kind():
         sample("close_guardrail_hits_total", kind="injection"),
         sample("close_guardrail_hits_total", kind="redaction"),
     )
-    await graph.start_close(ALICE, ENTITY, PERIOD, "t1")
+    await service.start_close(ALICE, ENTITY, PERIOD, "t1")
     assert sample("close_guardrail_hits_total", kind="injection") == injected + 1
     assert sample("close_guardrail_hits_total", kind="redaction") == redacted + 1
 

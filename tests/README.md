@@ -1,6 +1,6 @@
 # tests/
 
-Fast pytest tests for the backend; continuous integration (CI) runs them together with the two suites in `evals/suites`. Most run offline: no network, no AWS, and no database. They also hold the architecture ratchet that keeps layers apart.
+Fast pytest tests for the backend; continuous integration (CI) runs them together with the suites under `evals/`. Most run offline: no network, no AWS, and no database. They also hold the architecture ratchet that keeps layers apart.
 
 ## Files
 
@@ -24,7 +24,7 @@ Fast pytest tests for the backend; continuous integration (CI) runs them togethe
 ```sh
 uv run --extra dev pytest tests -q            # no database needed; DB-backed cases skip themselves
 make up && uv run --extra dev pytest tests -q # with Postgres on DATABASE_URL, the skipped cases run
-uv run --extra dev pytest                     # tests/ and evals/suites (the permission-leak and citation suites)
+uv run --extra dev pytest                     # tests/ and evals/ (the close and filing-assistant suites)
 ```
 
 DB-backed tests skip unless `DATABASE_URL` answers (`test_retrieval.py`, `test_mcp.py`). `make test` runs `uv run --extra dev pytest` (pytest, ruff and mypy live in the `dev` extra); CI runs the same command against a Postgres service, so the DB-backed cases run there.

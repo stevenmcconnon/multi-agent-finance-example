@@ -4,7 +4,8 @@ In production: Bedrock (gateway/bedrock.py) understands, plans, writes and verif
 In this demo: this stub does all four with rules, because the local stack runs without cloud spend. It reports
 itself as "offline-stub" everywhere (GET /config, audit rows, the verifier name) so nobody takes it for a model.
 
-Prompt protocol shared with agent/team.py and bedrock.py: the generate role receives "QUESTION: ...\n\nEVIDENCE:"
+Prompt protocol shared with filing_assistant/agents/{writer,judge}.py and bedrock.py: the generate role receives
+"QUESTION: ...\n\nEVIDENCE:"
 followed by numbered lines "[n] <text>" (see `format_evidence`); the verify role receives
 "ANSWER:\n...\n\nEVIDENCE:\n[n] ...".
 """
@@ -69,7 +70,7 @@ _TICKET = re.compile(
     r"^\s*(?:please\s+)?(?:create|open|file)\s+(?:a\s+)?ticket\b[:\s-]*(?P<title>.+)$",
     re.IGNORECASE | re.DOTALL,
 )
-# The Researcher's structured lines (agent/team.py `fact_line` and its calculator line): always kept, first.
+# The Researcher's structured lines (filing_assistant/evidence.py `fact_line`, its calculator line): kept, first.
 _FACT_LINE = re.compile(r"XBRL concept \w+\)\.$|computed by the calculator tool\.$")
 _WORD = re.compile(r"[A-Za-z0-9]+")
 _STOP = set(

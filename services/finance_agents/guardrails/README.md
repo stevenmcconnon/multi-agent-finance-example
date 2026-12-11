@@ -13,7 +13,7 @@ Part of L5 Harness: deterministic checks on what enters and leaves a turn, the p
 
 ## How it is used
 
-`api/app.py` runs `rate_limited` as a dependency on `POST /chat` and `POST /chat/{id}/approve` (429 with `Retry-After`), `check_input` before the turn (422 `{"detail": {"reasons": [...]}}` on a hard failure, else the redacted question goes to the graph and a `guardrail` TurnEvent is the first server-sent event), and `check_output` on the final `answer` event. `authz/audit.py` passes every string through `redact`.
+`api/routes/chat.py` runs `rate_limited` (from `api/dependencies.py`) as a dependency on `POST /chat` and `POST /chat/{id}/approve` (429 with `Retry-After`), `check_input` before the turn (422 `{"detail": {"reasons": [...]}}` on a hard failure, else the redacted question goes to the graph and a `guardrail` TurnEvent is the first server-sent event), and `check_output` on the final `answer` event. `authz/audit.py` passes every string through `redact`.
 
 ## Rules that hold here
 

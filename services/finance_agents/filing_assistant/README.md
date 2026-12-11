@@ -1,4 +1,4 @@
-# agent/
+# filing_assistant/
 
 The L6 Orchestration layer: one question-and-answer turn as a LangGraph state machine, checkpointed so it can pause for a human and be replayed.
 
@@ -6,19 +6,24 @@ The L6 Orchestration layer: one question-and-answer turn as a LangGraph state ma
 
 | File | What it owns |
 |---|---|
-| `graph.py` | The Supervisor: nodes `understand -> policy -> plan -> act -> generate -> verify -> answer or abstain`, routing, checkpointer, and the entry points `run_turn`, `stream_turn`, `approve`, `replay`. |
-| `team.py` | The six agents as small classes: `Guard`, `Planner`, `Researcher`, `Approver`, `Writer`, `Judge`, each with a `name` and a `kind`; the prompts (`Writer.SYSTEM`, `Judge.SYSTEM`) and `evidence()`, the only thing a model is shown. |
+| `graph.py` | The Supervisor: the state, the topology and the nodes `understand -> policy -> plan -> act -> generate -> verify -> answer or abstain`, with their routing. |
+| `service.py` | The entry points `run_turn`, `stream_turn`, `approve`, `replay`, thread ownership, the event stream, and the checkpoint key `filing:<thread_id>`. |
+| `wiring.py` | The injected gateway, registry and checkpointer, `configure`, and the Postgres checkpointer's `startup` / `shutdown`. |
+| `agents/` | One module per agent, each with a `name` and a `kind`: `Guard`, `Planner`, `Researcher`, `Approver`, `Writer`, `Judge` (the prompts are `Writer.SYSTEM`, `Judge.SYSTEM`), and `plumbing.py` (event and status dicts, the principal read from state). The table is in `agents/__init__.py`. |
+| `evidence.py` | `evidence()`, the only thing a model is shown, and the figure formatting its sentences use. |
+| `citations.py` | `number_citations`: the reader's numbering of the citations in a finished answer. The close imports it too. |
 | `__init__.py` | Points to the entry points pinned in `docs/CONTRACTS.md`. |
 
 ## How it is used
 
-`api/app.py` calls `stream_turn()` for `/chat` and `approve()` for `/chat/{thread_id}/approve`. Each node in `graph.py` is a thin call into the agent in `team.py` that owns the work. `Guard` and `Researcher` are deterministic; `Planner`, `Writer` and `Judge` call the model; `Approver` is a person.
+`api/routes/chat.py` calls `service.stream_turn()` for `/chat` and `service.approve()` for `/chat/{thread_id}/approve`. Each node in `graph.py` is a thin call into the agent in `agents/` that owns the work. `Guard` and `Researcher` are deterministic; `Planner`, `Writer` and `Judge` call the model; `Approver` is a person.
 
 ## Rules that hold here
 
-- Nodes delegate to `team.py`. Status events carry `agent` and `kind` (asserted in `tests/test_agent.py`).
+- Nodes delegate to `agents/`. Status events carry `agent` and `kind` (asserted in `tests/test_agent.py`).
+- The checkpointer is handed `filing:<thread_id>` (`service._config`), so the filing chat and the close never share a checkpoint key on the one Postgres saver; the API, the ownership table, the audit rows and the replay keep the plain thread id (`test_checkpoints_are_stored_under_the_filing_prefix`).
 - The agent never imports `psycopg`: `test_agent_never_imports_psycopg` in `tests/test_architecture.py`.
-- `Guard` and `Researcher` never touch the gateway: `test_deterministic_agents_never_reference_the_gateway`.
+- `Guard` and `Researcher` (`agents/guard.py`, `agents/researcher.py`) never touch the gateway: `test_deterministic_agents_never_reference_the_gateway`.
 - The Researcher keeps the required document search and caps trailing planned read calls to the remaining
   tool budget instead of turning an overlong plan into an error.
 - Unreadable verifier output is `grounded=False`; unsupported output never becomes an answer. A token-budget
