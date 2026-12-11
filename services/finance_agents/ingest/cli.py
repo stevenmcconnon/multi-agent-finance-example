@@ -13,6 +13,7 @@ import typer
 from .. import db
 from ..config import settings
 from . import demo_corpus, edgar, jobs, worker
+from . import policies as policy_ingest
 from .workflow import TASK_QUEUE, DiscoverWorkflow, IngestFilingWorkflow, discover, ingest_inline
 
 app = typer.Typer(no_args_is_help=True, help="SEC EDGAR -> Postgres ingestion")
@@ -141,6 +142,20 @@ def demo(
     """Ingest the five pinned demo filings (ingest/demo_corpus.py); exits 1 unless all of them are ready."""
     if _edgar(_demo(org, _inline(inline), rebuild)):
         raise typer.Exit(1)
+
+
+@app.command()
+def policies(org: str = typer.Option(DEV_ORG)):
+    """Ingest the finance policies the month-end close cites (close/policies.py); unchanged ones are skipped."""
+
+    async def _run() -> dict[str, bool]:
+        try:
+            return await policy_ingest.ingest(org)
+        finally:
+            await db.close_pool()
+
+    for pid, written in asyncio.run(_run()).items():
+        typer.echo(f"{pid}: {'written' if written else 'unchanged'}")
 
 
 @app.command("worker")

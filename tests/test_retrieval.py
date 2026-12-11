@@ -220,7 +220,7 @@ async def test_db_dense_rows_for_a_narrow_reader_survive_the_hnsw_post_filter():
                 "VALUES (%s, %s, %s, 'narrow', %s::vector, 'fake')",
                 (narrow, org, i, vec(0.2, 1.0, 0.001 * i)),
             )
-        params = {**sql.acl_params(BOB), "vec": vec(1.0), "model": "fake", "k": 200}
+        params = {**sql.acl_params(BOB), "source": None, "vec": vec(1.0), "model": "fake", "k": 200}
         rows = await db.fetch(sql.DENSE_SQL, params, iterative_scan=True)
         assert sum(str(r["document_id"]) == narrow for r in rows) == 5
         assert not any(str(r["document_id"]) == wide for r in rows)

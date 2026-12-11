@@ -23,13 +23,16 @@ def acl_params(principal: Principal) -> dict[str, object]:
     return {"org": str(principal.org_id), "user": principal.user_id, "groups": list(principal.groups)}
 
 
+# Optional: a caller may limit candidates to one documents.source (the close's policy search). NULL = every source.
+SOURCE_FILTER = "(%(source)s::text IS NULL OR d.source = %(source)s)"
+
 _CHUNK_COLUMNS = "c.id, c.document_id, c.org_id, c.ordinal, c.section, c.content, c.metadata, d.uri, d.title, d.version"
 
 DENSE_SQL = f"""
 SELECT {_CHUNK_COLUMNS}, (c.embedding <=> %(vec)s::vector) AS distance
 FROM chunks c
 JOIN documents d ON d.id = c.document_id
-WHERE c.embedding IS NOT NULL AND c.embedding_model = %(model)s AND {SCOPE_PREDICATE}
+WHERE c.embedding IS NOT NULL AND c.embedding_model = %(model)s AND {SCOPE_PREDICATE} AND {SOURCE_FILTER}
 ORDER BY c.embedding <=> %(vec)s::vector
 LIMIT %(k)s
 """
@@ -40,6 +43,7 @@ SELECT {_CHUNK_COLUMNS},
 FROM chunks c
 JOIN documents d ON d.id = c.document_id
 WHERE c.content_tsv @@ websearch_to_tsquery('english', %(q)s) AND {SCOPE_PREDICATE}
+  AND {SOURCE_FILTER}
 ORDER BY rank DESC
 LIMIT %(k)s
 """

@@ -12,6 +12,9 @@ FORM_GROUPS = {
     "10-K": ("finance", "analysts"),
     "10-Q": ("finance", "analysts"),
     "8-K": ("engineering", "finance", "analysts"),
+    # shortcut: the SQL predicate matches users and groups, not role names, so the offline adapter's `role:admin` reader
+    # has no database equivalent; add a group for the controller seat when it needs to search policies.
+    "policy": ("finance",),
 }
 DEFAULT_GROUPS = ("finance", "analysts")  # any other form reads like a periodic report
 

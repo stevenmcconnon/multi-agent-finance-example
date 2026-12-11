@@ -67,7 +67,7 @@ class PgHybridRetriever:
 
     async def retrieve(self, req: RetrievalRequest) -> RetrievalResult:
         started = time.perf_counter()
-        base = sql.acl_params(req.principal)
+        base = {**sql.acl_params(req.principal), "source": req.filters.get("source")}
         text = req.query.rewritten or req.query.original
 
         vec = (await self._embedder.embed([text]))[0]
