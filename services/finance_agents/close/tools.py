@@ -155,9 +155,11 @@ class ProposeJournalEntryTool:
             books = self._source(principal, inp.entity, inp.period)
         except KeyError:
             return refused(self.spec.name, "books_not_found")
-        # The id is a hash of the content, so asking twice cannot draft twice (natural idempotency).
+        # The id is a hash of the content, so asking twice cannot draft twice (natural idempotency). Hashed: org slug,
+        # entity, period, source, memo, lines; the slug plus every field ledger.py `_same` (and the Go ledger) compares,
+        # so a corrected memo is a new draft, not an `id_conflict`.
         body = json.dumps(
-            [principal.org_slug, inp.entity, inp.period, inp.source, [x.model_dump() for x in inp.lines]],
+            [principal.org_slug, inp.entity, inp.period, inp.source, inp.memo, [x.model_dump() for x in inp.lines]],
             sort_keys=True,
         )
         entry = JournalEntry(

@@ -7,11 +7,11 @@
     },
     "close_runs.jsonl": {
       "rows": 49,
-      "sha256": "4255174d00cd4464"
+      "sha256": "2732688f6f2d9954"
     },
     "close_scenarios.jsonl": {
       "rows": 26,
-      "sha256": "5939539264658efb"
+      "sha256": "923aeb3bd9c3ee6d"
     },
     "permission_leak.jsonl": {
       "rows": 8,

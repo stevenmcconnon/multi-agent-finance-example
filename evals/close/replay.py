@@ -126,8 +126,8 @@ def _by_key(items: list[dict[str, Any]], key: str) -> dict[str, dict[str, Any]]:
 def drift(prod: dict[str, Any], cand: dict[str, Any]) -> list[str]:
     """Every difference between two outcomes (`runlog.outcome`), one line each; empty means identical."""
     out = [f"status {prod['status']} -> {cand['status']}"] if prod["status"] != cand["status"] else []
-    # An entry is identified by the finding it settles (`source`) and its lines: its `id` hashes the organization's slug
-    # and the memo, which a replay does not hold and which are not accounting.
+    # An entry is identified by the finding it settles (`source`) and its lines: its `id` also hashes the organization's
+    # slug and the memo (close/tools.py ProposeJournalEntryTool), which the logged outcome does not hold.
     for kind, key, one in (("entries", "source", "entry"), ("findings", "id", "finding")):
         a, b = _by_key(prod[kind], key), _by_key(cand[kind], key)
         out += [f"{one} {i} is no longer produced" for i in sorted(a.keys() - b.keys())]
