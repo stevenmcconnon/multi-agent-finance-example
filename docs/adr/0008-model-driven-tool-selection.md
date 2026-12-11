@@ -23,7 +23,7 @@ The model chooses; it never authorizes. Every guarantee in `docs/SECURITY.md` st
 cannot reach.
 
 In production: Claude picks tools via Converse over `specs_for(principal)`.
-In this demo: `FakeGateway.plan` runs `plan_heuristic` (facts for numeric questions, a regex for the one write
+In this demo: `FakeGateway.plan` runs `plan_heuristic` in `gateway/offline_understanding.py` (facts for numeric questions, a regex for the one write
 tool, else search), because the offline stub is not a model and tests must be deterministic; Bedrock also falls back
 to it when the planner call fails.
 

@@ -28,11 +28,22 @@ an empty decision.
 The preparer still cannot approve it (the ledger refuses), and the model writes none of it: the lines come from
 `checks.closing_entry_lines`. Nothing here runs in a month that is not the fiscal year-end.
 
+Worked example (tests/test_close_year_end.py `test_closing_amount_includes_the_unposted_invoice_only_after_it_posts`).
+December's books are static and lack an invoice INV-881 for $2,400.00 from a vendor (expense account 6200, $1,500.00
+already booked in the static books). Run 1: the checks find the invoice, the Preparer drafts one entry for it, the
+controller approves it, the ledger posts it. Run 2: the static books still lack the invoice, so the checks find it
+again and the Preparer proposes the same entry; its id is a hash of its content, so the ledger returns it already
+posted and it goes to `posted_earlier`. The closing entry is computed from the books plus that entry (account 6200 is
+$3,900.00, not $1,500.00) and the entry is shown to the controller and never approved twice.
+Not rediscovered: if run 2's checks do not find the entry again (the invoice was changed or removed from the source
+list, so the proposal gets a different id or none), the posted entry is not in `posted_earlier`, the closing entry is
+computed without it, and `YearEnd` does not notice. The ledger's own closing rule (close/ledger.py) checks shape and
+order, not amounts, so it would not catch the difference either. This is a limit, not a handled case.
+
 In production: the accounting system's trial balance already includes posted entries, so run 2 reads it directly.
 In this demo: the books are the period's UNADJUSTED trial balance and the entries come back from the ledger, so the
-    balance after adjusting is the books plus the posted entries this run re-proposed, because the books are static.
-shortcut: an entry posted in run 1 that run 2's checks no longer find would be missing from that sum; upgrade by
-    reading the ledger's posted entries for the period (`Ledger.entries`) when the books are live.
+balance after adjusting is the books plus the posted entries this run re-proposed, because the books are static.
+Upgrade path: read the ledger's posted entries for the period (`Ledger.entries`) when the books are live.
 """
 
 from __future__ import annotations

@@ -155,6 +155,15 @@ class MemoryLedger:
         account or posts the right amount to retained earnings. A year with no posted income or expense activity
         passes (the close tool still checks it), and an account whose postings net to zero but which a closing entry
         omits stays open until one names it.
+
+        Example, revenue account 4000, three posted entries in the order shown:
+          1. a sale: credit 4000 for $3,000.00 (ordinary source)         -> 4000 is listed (no closing entry yet)
+          2. a closing-source entry: debit 4000 $1,000.00, credit 3100   -> 4000 is NOT listed, though $2,000.00 is
+             (retained earnings) $1,000.00; the shape is valid               still on the account
+          3. an adjusting entry: credit 4000 for $500.00                 -> 4000 is listed again (a later posting)
+        The rule proves order (a closing-source entry was the last to touch the account, so a later posting reopens
+        it) and shape (no other account type). It cannot prove the balance is zero: after entry 2 it passes with
+        $2,000.00 still there, so the close tool and the books, not this rule, must show the amounts.
         """
         last: dict[str, int] = {}
         closed_at: dict[str, int] = {}

@@ -128,7 +128,21 @@ async def start_close(
     that died mid-run continues from its checkpoint. A run that ended `failed` is replaced instead. The agent version
     is assigned here, once, and kept in the run's
     state: a retry or a decision days later reuses it and never asks the rollout table again (close/versions.py).
-    `books_ref` names the books snapshot for the run log (close/runlog.py)."""
+    `books_ref` names the books snapshot for the run log (close/runlog.py).
+
+        checkpoint state found                   action                              the caller gets back
+        none for this thread                     new run; version pinned now         the new run's outcome
+        run waiting for a person, or finished    nothing runs                        the stored outcome (old result)
+          (report not `failed`)
+        nodes still due, none waiting (a worker  graph resumes from the checkpoint   the outcome after the resume;
+          died mid-run)                          with its pinned version and trace   same version, same trace
+        report status `failed`                   thread deleted, then a new run       the new run's outcome; the
+                                                 with a version pinned now           failed run is gone
+
+    Tests: tests/test_close_lifecycle.py `test_starting_a_thread_twice_returns_the_same_run` (second row) and
+    `test_a_refused_start_does_not_hold_the_period_for_the_next_caller` (fourth row);
+    tests/test_close_observability.py `test_start_close_after_a_crash_resumes_to_the_same_package` (third row).
+    A caller from another organization gets `PermissionError` in every case."""
     snap = await _snapshot(principal, thread_id)
     if snap.values and not _midrun(snap):
         if (snap.values.get("report") or {}).get("status") != "failed":

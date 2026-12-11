@@ -1,4 +1,4 @@
-# Architecture decision record (ADR) 0013: machine learning ranks the controller's attention; it never produces a number or a decision
+# Architecture decision record (ADR) 0013: machine learning ranks the controller's attention; it produces attention scores only
 
 Status: accepted · 2026-12
 
@@ -7,7 +7,7 @@ Status: accepted · 2026-12
 The close's variance review is a fixed threshold (`checks.flux`: at least $1,000.00 and at least 10% against the prior
 month). That rule is right to stay: two careful accountants get the same answer, so it is code. It says nothing about
 order. A controller's scarce resource is attention: which flagged item to open first, and whether any line nobody
-flagged looks odd. The two rules in [CLOSE.md](../CLOSE.md) still bind: the model never produces a number, and anything
+flagged looks odd. The two rules in [CLOSE.md](../CLOSE.md) still bind: the model never originates or calculates an accounting amount or a journal line (it may repeat figures that code computed as evidence, and an explanation with any other figure is withheld), the ranking model produces attention scores only, never an accounting amount, an entry or a status, and anything
 two careful accountants would compute the same way is code.
 
 ## Decision

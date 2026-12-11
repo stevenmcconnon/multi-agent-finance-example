@@ -4,7 +4,13 @@
 
 Each `close_run` record (services/finance_agents/close/runlog.py) names its books (a recipe, here), the version that ran
 it and the controller's decision. The replay rebuilds the books, pins the candidate, runs the real graph and applies the
-logged decision to whatever the candidate proposes. It then reports:
+logged decision to whatever the candidate proposes. The flow:
+
+  logged run -> rebuilt books (content hash checked: else the `input` failure, and the run is not replayed)
+             -> candidate version pinned -> the real graph runs offline -> the logged decision is applied
+             -> the candidate's outcome is diffed against the logged one into the classes below
+
+It then reports:
 
   HARD FAILURES (exit 1)
     input      the rebuilt books no longer match the logged content hash, so the run cannot be replayed faithfully

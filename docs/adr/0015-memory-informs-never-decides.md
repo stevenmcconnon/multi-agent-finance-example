@@ -7,7 +7,8 @@ Status: accepted · 2026-12
 A controller closes the same entity every month and decides the same kinds of entries again: the monthly bank fee, an
 invoice from a regular vendor, a software variance that has the same reason each year. Today every close starts from
 nothing, so the controller re-reads a rejection note they wrote last month and the Analyst re-explains a variance as if
-it had never been explained. The two rules in [CLOSE.md](../CLOSE.md) still bind: the model never produces a number, and a
+it had never been explained. The two rules in [CLOSE.md](../CLOSE.md) still bind: the model never originates a number (it may repeat figures that code computed as evidence; any other figure
+withholds the explanation), and a
 second person approves before anything posts. Memory must help with the first problem without touching either rule.
 
 ## Decision

@@ -44,17 +44,22 @@ For a short walkthrough, open these in order and skip the rest. Each line says w
    account the year touched has a closing entry as its latest posting, even if every caller above it is wrong. That
    is a rule about shape and order, not a proof that balances are zero (section 5).
 9. `apps/web/src/pages/ClosePage.tsx` and `apps/web/src/components/close/`, or `make close-demo`: what the
-   controller sees. Say: every figure opens its source, and the screen never shows a number the model typed.
+   controller sees. Say: every figure opens its source, and no explanation shows a figure absent from its
+   code-computed evidence.
 
 Then `evals/close/datasets/close_scenarios.jsonl` and `make eval-gate`: answer keys, and what holds them.
 
 ## The two rules
 
-1. **The model never produces a number.** The test used everywhere: would two careful accountants get the same answer?
-   Then it is code (`close/checks.py`), not a model. The model writes one thing, the reason an account moved, and its
-   text is checked against evidence built from the computed figures. The check is code as well as a verifier model: a
-   draft with a figure that is not in its evidence is withheld (`close/agents/analyst.py` `Analyst._explain`),
-   whatever the verifier says. A variance left unexplained goes to a person.
+1. **The model never originates a number.** The model never originates or calculates an accounting amount or a journal
+   line. It may repeat figures that code computed and handed to it as evidence; an explanation containing any figure
+   absent from that evidence is withheld. The test used everywhere: would two careful accountants get the same answer?
+   Then it is code (`close/checks.py`), not a model. The model writes one thing, the reason an account moved. The
+   check is code as well as a verifier model: every digit string in the draft (a citation marker excepted) must also
+   appear in the text of the evidence sentences, or the draft is withheld (`close/agents/analyst.py`
+   `Analyst._explain`, `_numbers` in `close/presentation.py`), whatever the verifier says. It compares digits as
+   written, not signs or figures spelled out in words. The ranking model produces attention scores only, never an
+   accounting amount, an entry or a status. A variance left unexplained goes to a person.
 2. **The preparer cannot approve.** Separation of duties is enforced twice: at the decision door (`close/service.py`
    `decide` refuses the package's preparer before anything resumes) and in the ledger, the last place a posting passes
    through, so no caller can skip it. Deciding is also its own permission (section 4).
@@ -326,9 +331,10 @@ LangGraph the step: [adr/0010](adr/0010-temporal-owns-the-close-calendar.md).
 
 ## 10. Other agents and frameworks
 
-- **Agent-to-agent (A2A):** `a2a/app.py` serves an agent card and JSON Remote Procedure Call (JSON-RPC) `message/send`
-  and `tasks/get`. A task is a graph thread; `input-required` means the package is waiting for an approver. Its token
-  audience differs from the tool server's, so a token for one is refused by the other.
+- **Agent-to-agent (A2A):** `a2a/app.py` (the server) and `a2a/protocol.py` (the card, task shapes and replies) serve
+  an agent card and JSON Remote Procedure Call (JSON-RPC) `message/send` and `tasks/get`. A task is a graph thread;
+  `input-required` means the package is waiting for an approver. Its token audience differs from the tool server's, so a
+  token for one is refused by the other.
 - **LangChain:** `harness/langchain_tools.py` `as_langchain_tools` turns each registered tool into a `StructuredTool`
   whose body calls `run_tool`. A LangChain agent gets the same policy check, approval gate and audit as the graph; the
   adapter never approves on its own.
@@ -451,8 +457,9 @@ The page is built so a controller can decide quickly without being able to decid
   unused. Terms carry a dashed underline, because a dotted underline means "opens the record behind this figure".
 - **Developer details last.** Agent version, release and trace id sit in a closed "Run details" section.
 - **Every figure opens its source.** A figure opens a panel with the record it was computed from, in a native modal
-  `<dialog>` (`SourcePanel.tsx`: the browser's own focus containment, inert background and Escape). The
-  page never renders a number the model typed; an explanation that failed verification shows "Withheld".
+  `<dialog>` (`SourcePanel.tsx`: the browser's own focus containment, inert background and Escape; its evidence rows
+  are built in `src/lib/closeSources.ts`). The page renders no explanation whose figures are absent from its
+  evidence; an explanation that failed verification shows "Withheld".
 - **Journal entries as debit and credit columns**, with totals and a balanced indicator computed in integer
   cents (`src/lib/money.ts`).
 - **Keyboard review.** `j` and `k` move, `a` approves, `r` rejects and moves focus to a required note.

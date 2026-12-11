@@ -94,7 +94,7 @@ was returned.
 `harness/tools/search_documents.py` `SearchDocumentsTool.run` wraps the retriever; it returns
 `retrieval_not_acl_filtered` if a retriever ever came back unmarked. In the graph, `plan` asks the model to
 choose tools from `registry.specs_for(principal)` (`gateway.plan`, Bedrock Converse native tool use; the offline
-stub's `plan_heuristic` is deterministic) and `act` (`filing_assistant/agents/researcher.py` `Researcher.research`) runs each choice.
+stub's `plan_heuristic`, in `gateway/offline_understanding.py`, is deterministic) and `act` (`filing_assistant/agents/researcher.py` `Researcher.research`) runs each choice.
 `harness/runner.py` `run_tool` is what the Researcher calls: Cedar (stop 3); the risk gate (a write tool
 returns `approval_required` unless `approved=True`); the idempotency reservation (`INSERT ... ON CONFLICT DO NOTHING RETURNING`); then the call
 inside `asyncio.timeout`, Tenacity (three attempts on `TransientError`, `TimeoutError`, `ConnectionError`) and a
@@ -121,12 +121,12 @@ calls `Writer.draft`, which sends `Writer.SYSTEM` ("answer using ONLY the number
 sentence with its evidence index, else reply exactly with the abstain text") and the evidence to
 `ModelGateway.complete(ModelRole.generate, ...)`. With no evidence, the model is not called at all.
 `gateway/bedrock.py` picks Claude Sonnet 5.5 for this role; `gateway/fake.py`, the offline stub, builds a
-deterministic answer from the evidence lines.
+deterministic answer from the evidence lines (`gateway/offline_writer.py` `write_extractive`).
 
 ## 9. Verify
 
 `verify` node (`filing_assistant/agents/judge.py` `Judge.verify`): `ModelRole.verify` (Claude Haiku 5.5 on Bedrock) receives `ANSWER` and `EVIDENCE` and
-returns `{grounded, confidence, unsupported_claims}` as JavaScript Object Notation (JSON), parsed by `extract_json` into a
+returns `{grounded, confidence, unsupported_claims}` as JavaScript Object Notation (JSON), parsed by `extract_json` (`gateway/protocol.py`) into a
 `Verification`. An unparsable verifier is a failed verification. `after_verify`: grounded -> `answer`;
 otherwise regenerate once with the unsupported claims named in the system prompt, then `abstain`.
 `tests/test_filing_grounding.py::test_ungrounded_draft_is_regenerated_then_abstains` proves the loop and its ceiling.
@@ -134,10 +134,10 @@ otherwise regenerate once with the unsupported claims named in the system prompt
 ## 10. Answer, output guardrail, audit
 
 `answer` node maps the `[n]` markers in the draft back to citations (`Citation` carries document id, chunk
-id, title, uri, section, version, snippet) and `_finish` writes the `answer` audit row: abstained, grounded,
+id, title, uri, section, version, snippet) and `finish` (`filing_assistant/answer.py`) writes the `answer` audit row: abstained, grounded,
 citations, model, latency, reason. `abstain` writes the same row with its reason (`policy_denied`,
 `out_of_scope`, `model_declined`, `no_relevant_evidence`, `not_grounded`) and the sentence a person reads for
-it (`ABSTAIN_MESSAGES`). At the API boundary `_guard_output` runs
+it (`ABSTAIN_MESSAGES` in `filing_assistant/answer.py`). At the API boundary `_guard_output` runs
 `guardrails/output.py` `check_output`, redacts personal data, flags prose with zero citations, optionally
 applies the managed Bedrock Guardrail, emits `guardrail {stage:"output", redactions, uncited}`, and then
 leaves `answer` as the final event. `api/routes/chat.py` `_sse` streams the sequence.
@@ -164,5 +164,5 @@ resume cannot run it twice and a second ticket with different arguments still ru
 | Change ranking | `retrieval/hybrid.py` (fusion) or `retrieval/rerank.py` | `tests/test_retrieval.py` |
 | Change a query | `retrieval/sql.py` only | `tests/test_architecture.py` guards the predicate |
 | Add a graph node | `filing_assistant/graph.py` `_graph()`, the agent in `filing_assistant/agents/<name>.py`, the node table in `ARCHITECTURE.md` | `tests/test_filing_routing.py` |
-| Add a source system | `ingest/<source>.py` + an `acl.py` mapping; `writer.py` is source-agnostic | `tests/test_ingest.py` |
+| Add a source system | `ingest/<source>.py` + an `acl.py` mapping; `writer.py` is source-agnostic | `tests/test_ingest_*.py` |
 | Change turn-boundary safety | `guardrails/` and `api/routes/chat.py`; update `GUARDRAILS.md` | `tests/test_guardrails.py`, `tests/test_api.py` |

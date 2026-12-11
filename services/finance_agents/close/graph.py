@@ -15,8 +15,10 @@ The team:
   post, report     Supervisor                 posts approved entries AS THE APPROVER, closes the period if all posted
 
 Two rules hold everywhere:
-  1. The model never produces a number. Every figure comes from checks.py; the Analyst's text is withheld if it holds a
-     figure the evidence lacks (code) or if the verifier does not find it grounded.
+  1. The model never originates or calculates an accounting amount or a journal line. It may repeat figures that code
+     computed and handed to it as evidence; an explanation containing any figure absent from that evidence is withheld
+     (code), as it is when the verifier does not find it grounded. The ranking model produces attention scores only,
+     never an accounting amount, an entry or a status.
   2. The preparer cannot approve. `service.decide` refuses the preparer, and anyone Cedar does not allow
      `tool:close_decide` (admins only), before the approval is resumed, so a refused decision leaves the package
      waiting; the ledger refuses an approver who prepared the entry as well (separation of duties), and `post` runs

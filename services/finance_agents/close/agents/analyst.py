@@ -2,8 +2,8 @@
 (graph node `flux`).
 
 It owns the only model calls in the close, and the two gates on them: the number gate (a figure the evidence lacks
-withholds the draft) and the citation check. It deliberately computes no number itself: every figure reaches it as
-evidence from checks.py, and an unexplained variance goes to a person.
+withholds the draft) and the citation check. It originates no accounting amount or journal line: every figure reaches
+it as evidence from checks.py, it may repeat those, and an unexplained variance goes to a person.
 """
 
 from __future__ import annotations
@@ -205,7 +205,7 @@ class Analyst:
         draft, _ = await Writer(self.gateway).draft({"question": question}, items)
         if draft.strip() == ABSTAIN_TEXT:
             return "", [], False, ""
-        # Rule 1 in code, not in the verifier's opinion: a figure the evidence does not hold withholds the draft.
+        # Rule 1 in code, not in the verifier's opinion: a digit string absent from the evidence sentences withholds it.
         # shortcut: digits only, so a figure spelled out in words passes this gate, upgrade with a number parser.
         if _numbers(_CITE.sub("", draft)) - _numbers(" ".join(t for t, _ in items)):
             return "", [], False, ""

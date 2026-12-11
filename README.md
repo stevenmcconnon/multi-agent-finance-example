@@ -97,7 +97,8 @@ who asks approves their own filing-assistant ticket, but never decides their own
 
 A second slice applies the same harness to an accounting close. A LangGraph team reconciles one entity's bank
 and payables, drafts the adjusting journal entries, explains what moved, and stops for a second person before
-anything posts. Two rules hold: the model never produces a number, and the preparer cannot approve.
+anything posts. Two rules hold: the model never originates a number (it may repeat figures that code computed as
+evidence, and an explanation with any other figure is withheld), and the preparer cannot approve.
 
 ```
 make close-demo      # runs offline: alice prepares, carol approves, the period closes
@@ -117,7 +118,7 @@ uv run python -m finance_agents.close run --period 2026-12   # another month; De
 | Controller's approval screen: entity and month dropdowns, plain-words hints on every control | `apps/web/src/pages/ClosePage.tsx`, `apps/web/src/components/close/`, `apps/web/src/lib/hints.ts` |
 | Tracing, close metrics, model usage per organization | `services/finance_agents/observability/` |
 | Pinned tool contracts, model routing table | `mcp_server/lock.py`, `gateway/routes.py` |
-| Anomaly ranking model, callable as a tool (ranks attention, never produces a number) | `services/finance_agents/close/anomaly/` |
+| Anomaly ranking model, callable as a tool (attention scores only: never an amount, an entry or a status) | `services/finance_agents/close/anomaly/` |
 | Policy search through the hybrid, access-controlled retrieval; year-end closing entry as a second approval | `close/policies.py`, `close/year_end.py` |
 | Memory of the controller's earlier decisions (informs, never decides) | `close/memory/` |
 | Event-driven start with a dead-letter queue and redrive (`make events-demo`) | `services/finance_agents/events/` |

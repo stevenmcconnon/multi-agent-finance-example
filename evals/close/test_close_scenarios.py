@@ -170,7 +170,7 @@ async def test_invariants(case, audit_sink):
         entry = checks.JournalEntry(**{k: v for k, v in e.items() if k != "why"})
         assert not checks.entry_problems(entry, books.chart), (entry.id, entry.memo)
 
-    # the model never produces a number: every figure in text is one the deterministic checks computed
+    # the model never originates a number: every figure in text is one the deterministic checks computed
     allowed = _ints([f["evidence"] for f in report["findings"]] + [f["amount_cents"] for f in report["findings"]])
     allowed |= _ints([[x["debit_cents"], x["credit_cents"]] for e in report["entries"] for x in e["lines"]])
     allowed |= {

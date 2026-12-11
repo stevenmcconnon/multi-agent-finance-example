@@ -57,7 +57,7 @@ enforces the list). `ModelGateway.complete(role, ...)` picks a model per `ModelR
 Sonnet 5.5, `us.anthropic.claude-sonnet-5-5`), verify and understand (Claude Haiku 5.5, `us.anthropic.claude-haiku-5-5`; both are inference profile ids), through `bedrock-runtime converse`. `plan` is a fourth
 call: Converse with `toolConfig` (native tool use) on the generate model, over the tool specs the harness
 offers; if that call fails, the gateway falls back to the deterministic heuristic and says so in the node's status event. `FakeGateway`, the offline stub
-(it reports itself as `offline-stub`), answers deterministically from the numbered evidence lines in the prompt and plans with `plan_heuristic`; it is what tests and the $0
+(it reports itself as `offline-stub`), answers deterministically from the numbered evidence lines in the prompt and plans with `plan_heuristic` (`gateway/offline_understanding.py`); it is what tests and the $0
 quickstart run. `make up-bedrock` runs the local stack with the Claude models instead (embeddings and reranking stay local); it calls AWS and costs money per question. Embedders produce 512-dimension vectors on both backends ([ADR 0005](adr/0005-512-dim-embeddings.md));
 rerankers are Cohere Rerank 3.5 or a local MiniLM cross-encoder (`Xenova/ms-marco-MiniLM-L-12-v2`), with `none` as a degraded mode.
 When `BEDROCK_GUARDRAIL_ID` is configured, every Converse call carries `guardrailConfig`; the API also calls
@@ -151,7 +151,9 @@ checkpoints; `_assert_owner` (`filing_assistant/service.py`) keeps a thread with
 `service.py`, `configure`, `startup` and `shutdown` in `wiring.py`, the evidence in `evidence.py` and the citation
 numbering in `citations.py`. The checkpointer is handed `filing:<thread_id>` (the close graph uses `close:<thread_id>`
 on the same Postgres saver), so a chat and a close with the same id cannot touch each other's state; the API, the
-ownership check, the audit rows and the replay keep the plain id.
+ownership check, the audit rows and the replay keep the plain id. Which close entry point (API, command line,
+Temporal worker, A2A server, events worker, Studio) gets which checkpointer is the matrix in
+`services/finance_agents/close/wiring.py`.
 
 **Two orchestrators, two grains.** LangGraph orchestrates a turn: seconds long, a checkpoint per node,
 replayable, resumable after a human decision. Temporal orchestrates ingestion: minutes to hours per batch,

@@ -160,6 +160,13 @@ called and the turn abstains (architecture decision record [ADR 0009](adr/0009-r
 
 ## Availability
 
+A token the API refuses always gets the same 401 words (`invalid token`), so a caller cannot tell an expired token
+from an unknown organization or an unreachable key set; the reason goes to the server log. A request body over 64 KiB
+is refused with 413 before it is read (`limits.py`).
+
+    In production: the same cap again at the edge (a load balancer or web application firewall rule).
+    In this demo: the application alone enforces it, because the local stack has no edge.
+
 `/healthz` returns 503 when Postgres or Redis is down. In `aws` mode the API refuses to start without a
 Postgres checkpointer and without proper identity settings; in local mode it stays up and says what is wrong
 at `/healthz`. The per-principal request limiter is shared through Redis and deliberately fails open for an
