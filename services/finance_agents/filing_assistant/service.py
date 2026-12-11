@@ -21,6 +21,7 @@ from langgraph.types import Command
 
 from ..contracts import Answer, Principal, TurnEvent
 from ..harness.budget import BudgetExceeded, TurnBudget
+from ..harness.errors import PUBLIC_MESSAGES, public_code
 from ..observability import usage
 from .graph import TurnState, _graph
 
@@ -85,7 +86,8 @@ async def _stream(inp: Any, thread_id: str) -> AsyncIterator[TurnEvent]:
         yield TurnEvent(type="error", data={"code": "budget_exceeded", "message": str(exc)})
     except Exception as exc:
         log.exception("turn failed thread=%s", thread_id)
-        yield TurnEvent(type="error", data={"code": type(exc).__name__, "message": str(exc)})
+        code = public_code(exc, "turn_failed")  # the exception text stays in the log above, never in the stream
+        yield TurnEvent(type="error", data={"code": code, "message": PUBLIC_MESSAGES[code]})
 
 
 async def run_turn(principal: Principal, question: str, thread_id: str) -> Answer:

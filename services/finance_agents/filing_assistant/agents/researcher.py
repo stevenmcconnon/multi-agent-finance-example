@@ -1,7 +1,8 @@
 """Researcher (deterministic): runs the planned tool calls and collects the evidence (graph node `act`).
 
 It owns the order and fit of the calls, the facts-first rule for a figure, the calculator step for a change between two
-periods and the write outcomes. It deliberately never imports the model gateway (tests/test_architecture.py pins this)
+periods and the approval order. Which facts answer (fact_selection.py) and the action door and wording (actions.py)
+live beside it. It deliberately never imports the model gateway (tests/test_architecture.py pins this)
 and never decides a permission: every call goes through `harness.runner.run_tool`.
 """
 
@@ -16,14 +17,15 @@ from ...contracts import AnswerReason, RiskLevel, ToolCall, ToolResult
 from ...harness import runner
 from ...harness.budget import TurnBudget
 from ...harness.registry import ToolRegistry
-from ..evidence import CONCEPT_LABELS, _money, _period
+from . import actions
+from .actions import HITL_RISKS
 from .approver import Approver
+from .fact_selection import change_expressions, change_line, comparison_pair, select_facts
 from .plumbing import Kind, ev, principal_of, status
 
 if TYPE_CHECKING:
     from ..graph import TurnState
 
-HITL_RISKS = {RiskLevel.write, RiskLevel.money}
 NUMERIC_INTENTS = {"numeric", "compare"}
 
 
@@ -39,43 +41,13 @@ class Researcher:
     def __init__(self, registry: ToolRegistry, approver: Approver) -> None:
         self.registry, self.approver = registry, approver
 
+    _select = staticmethod(select_facts)  # kept as a name tests/test_filing_routing.py reaches
+
     def _risk(self, tool: str) -> RiskLevel:
-        """Unknown to the registry -> treated as read; run_tool's Cedar check refuses it anyway."""
-        try:
-            return self.registry.get(tool).spec.risk
-        except KeyError:
-            return RiskLevel.read
+        return actions.risk_of(self.registry, tool)
 
     def door_calls(self, question: str, offered: list[str]) -> list[ToolCall]:
-        """An action request for a write tool this caller was NOT offered still goes through the door, so the
-        refusal is Cedar's decision with an audit row, not something implied by a hidden menu. The model never
-        sees these tools. shortcut: the tool is matched by the noun in its name ("ticket" for create_ticket);
-        with many write tools, have the understand step name the requested tool."""
-        q = question.lower()
-        return [
-            ToolCall(tool=name, arguments={"title": question[:200]})
-            for name in self.registry.names()
-            if name not in offered and self._risk(name) in HITL_RISKS and name.split("_")[-1] in q
-        ]
-
-    @staticmethod
-    def _select(facts: list[dict[str, Any]], period_hint: str | None) -> list[dict[str, Any]]:
-        """Drop repeats of one (entity, concept, period, value), then keep the fiscal years the question named
-        when any fact matches one; a question that names no year gets only the latest period of each (entity,
-        concept). The fiscal year is the year the period ENDS: the `fy` in EDGAR's provenance is the fiscal year
-        of the FILING (2026 on every row of a fiscal-2026 10-K), so it cannot tell a filing's three reported
-        years apart."""
-        unique = list({(f["entity"], f["concept"], f["period_end"], f["value"]): f for f in facts}.values())
-        if not period_hint:
-            latest: dict[tuple[str, str], dict[str, Any]] = {}
-            for f in unique:  # two XBRL revenue concepts are one thing to the reader: keyed by the label
-                key = (f["entity"], CONCEPT_LABELS.get(f["concept"], f["concept"]))
-                if key not in latest or str(f["period_end"]) > str(latest[key]["period_end"]):
-                    latest[key] = f
-            return list(latest.values())
-        years = set(period_hint.split(","))
-        named = [f for f in unique if str(f.get("period_end") or "")[:4] in years]
-        return named or unique
+        return actions.door_calls(self.registry, question, offered)
 
     async def _change(
         self, state: TurnState, facts: list[dict[str, Any]], budget: dict[str, Any]
@@ -85,50 +57,25 @@ class Researcher:
         (evidence rows, tool events, budget); no row when the caller's role may not use the calculator, the budget
         has no room for the two calls, or a call fails."""
         left = TurnBudget(**budget)
+        pair = comparison_pair(facts)
         if (
             state["understood"]["intent"] != "compare"
-            or len(facts) != 2
-            or len({(f["entity"], f["concept"], f["unit"]) for f in facts}) != 1
-            or facts[0]["period_end"] == facts[1]["period_end"]
+            or pair is None
             or "calculator" not in {t.name for t in self.registry.specs_for(principal_of(state))}
             or left.tool_calls - left.tool_calls_used < 2
         ):
             return [], [], budget
-        old, new = sorted(facts, key=lambda f: str(f["period_end"]))
-        a, b = float(old["value"]), float(new["value"])
+        old, new = pair
         events: list[dict[str, Any]] = []
         results: list[float] = []
-        for expression in (f"{b!r} - {a!r}", f"({b!r} - {a!r}) / {abs(a)!r} * 100"):
+        for expression in change_expressions(old, new):
             call = ToolCall(tool="calculator", arguments={"expression": expression})
             res, e, budget = await self._tool({**state, "budget": budget}, call, approved=False)
             events.append(e)
             if not res.ok:
                 return [], events, budget
             results.append(float(res.output["value"]))
-        label = CONCEPT_LABELS.get(new["concept"], new["concept"])
-        line = (
-            f"Change in {new['entity']} {label} from {_period(old)} to {new['period_end']}: "
-            f"{_money(results[0], new['unit'], '+')} ({results[1]:+.1f}%), computed by the calculator tool."
-        )
-        return [{**new, "line": line}], events, budget  # cited to the later fact's document
-
-    def _outcome(self, state: TurnState, call: ToolCall, res: ToolResult) -> tuple[str, AnswerReason]:
-        """A write call's result as (sentence a person can read, Answer.reason)."""
-        noun = call.tool.split("_")[-1]
-        if res.ok:
-            out = res.output if isinstance(res.output, dict) else {}
-            if "ticket_id" in out:
-                return f"Ticket {out['ticket_id']} created: {out.get('title', '')}.", "action_done"
-            return f"{call.tool} completed.", "action_done"
-        if res.error == "forbidden":
-            roles = ", ".join(principal_of(state).roles) or "none"
-            needs = " or ".join(self.registry.get(call.tool).spec.required_roles) or "a permitted"
-            verb = call.tool.replace("_", " ")
-            return (
-                f"Your role ({roles}) may not {verb}s; that needs the {needs} role. Nothing was changed.",
-                "action_forbidden",
-            )
-        return f"The {noun} request failed: {res.error}.", "action_failed"
+        return [{**new, "line": change_line(old, new, *results)}], events, budget  # cited to the later fact's document
 
     @staticmethod
     def _fit(calls: list[ToolCall], remaining: int) -> list[ToolCall]:
@@ -228,8 +175,8 @@ class Researcher:
             elif call.tool == "facts_sql" and res.ok:
                 found.extend(res.output["facts"])
             elif self._risk(call.tool) in HITL_RISKS:
-                outcomes.append(self._outcome(state, call, res))
-        found = self._select(found, u.get("period_hint"))
+                outcomes.append(actions.outcome(self.registry, state, call, res))
+        found = select_facts(found, u.get("period_hint"))
         change, calc_events, budget = await self._change(state, found, budget)
         ran += [e["data"]["tool"] for e in calc_events]
         message = f"ran={ran}" + ("; facts answered it, document search skipped" if skipped else "")

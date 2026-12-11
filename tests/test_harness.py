@@ -91,7 +91,7 @@ async def test_transient_errors_are_retried_then_succeed():
 async def test_non_transient_error_is_not_retried():
     tool = _Flaky(fail_times=1, exc=ValueError)
     res = await run_tool(ALICE, ToolCall(tool="calculator", arguments={}), "t1", ToolRegistry([tool]))
-    assert res.ok is False and res.error.startswith("ValueError") and tool.calls == 1
+    assert res.ok is False and res.error == "tool_failed" and tool.calls == 1
 
 
 async def test_breaker_opens_after_five_failures():
@@ -99,7 +99,7 @@ async def test_breaker_opens_after_five_failures():
     reg = ToolRegistry([tool])
     for _ in range(5):
         res = await run_tool(ALICE, ToolCall(tool="calculator", arguments={}), "t1", reg)
-        assert res.error.startswith("ValueError")
+        assert res.error == "tool_failed"
     res = await run_tool(ALICE, ToolCall(tool="calculator", arguments={}), "t1", reg)
     assert res.ok is False and res.error == "circuit_open" and tool.calls == 5
 
@@ -202,4 +202,4 @@ async def test_hung_tool_times_out_is_retried_and_reported():
 
     tool = _Hung()
     res = await run_tool(ALICE, ToolCall(tool="calculator", arguments={}), "t1", ToolRegistry([tool]))
-    assert res.ok is False and res.error.startswith("TimeoutError") and tool.calls == 3
+    assert res.ok is False and res.error == "tool_timeout" and tool.calls == 3

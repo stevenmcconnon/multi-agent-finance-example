@@ -5,6 +5,8 @@ tool runs only with `approved=True`, which only the graph's hitl path passes aft
 other callers get `approval_required`) -> idempotency reservation -> timeout + tenacity retry (transient errors
 only) inside a per-tool pybreaker -> audit `tool.call`.
 
+An unexpected exception becomes a stable code (harness/errors.py); its text goes to the log and the audit row only.
+
 Idempotency: a keyed call RESERVES its key before running (`INSERT ... ON CONFLICT DO NOTHING RETURNING`), so
 two concurrent calls with one key run the tool once; the loser reads the winner's stored response, waiting up
 to `IN_PROGRESS_WAIT_S` for it, else error="in_progress". A failed run of an idempotent tool releases the key
@@ -28,13 +30,10 @@ from ..authz import audit, get_authorizer
 from ..contracts import Principal, RiskLevel, ToolCall, ToolResult
 from ..interfaces import Authorizer
 from ..observability.otel import record_tool_span
+from .errors import TransientError, public_code
 from .registry import ToolRegistry
 
 log = logging.getLogger(__name__)
-
-
-class TransientError(Exception):
-    """Raise from a tool for a retryable failure (vendor 5xx, connection reset)."""
 
 
 RETRY_ON = (TransientError, TimeoutError, ConnectionError)
@@ -130,6 +129,7 @@ async def run_tool(
             return ToolResult(**cached).model_copy(update={"from_cache": True})
         return ToolResult(tool=call.tool, ok=False, error="in_progress")
 
+    detail: str | None = None
     try:
         async for attempt in AsyncRetrying(
             stop=stop_after_attempt(3),
@@ -142,12 +142,15 @@ async def run_tool(
     except pybreaker.CircuitBreakerError:
         result = ToolResult(tool=call.tool, ok=False, error="circuit_open")
     except Exception as exc:
-        result = ToolResult(tool=call.tool, ok=False, error=f"{type(exc).__name__}: {exc}")
+        # The client sees the stable code only; the exception text goes to the log and the audit row.
+        detail = f"{type(exc).__name__}: {exc}"
+        result = ToolResult(tool=call.tool, ok=False, error=public_code(exc))
+        log.warning("tool failed tool=%s code=%s thread=%s detail=%s", call.tool, result.error, thread_id, detail)
     result.latency_ms = int((time.perf_counter() - started) * 1000)
     if key:
         keep = result.ok or not tool.spec.idempotent
         await _idem_set(key, result.model_dump(mode="json") if keep else None)
-    await _audit(principal, call, result, thread_id, started)
+    await _audit(principal, call, result, thread_id, started, detail)
     return result
 
 
@@ -172,12 +175,18 @@ async def _guarded(br: pybreaker.CircuitBreaker, tool: Any, principal: Principal
 
 
 async def _audit(
-    principal: Principal, call: ToolCall, result: ToolResult, thread_id: str | None, started: float
+    principal: Principal,
+    call: ToolCall,
+    result: ToolResult,
+    thread_id: str | None,
+    started: float,
+    detail: str | None = None,
 ) -> None:
     await audit.record(
         "tool.call",
         principal,
         {
+            **({"detail": detail} if detail else {}),
             "tool": call.tool,
             "arguments": call.arguments,
             "ok": result.ok,
