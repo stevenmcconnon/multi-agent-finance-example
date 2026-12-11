@@ -96,6 +96,18 @@ async def test_local_missing_exp_rejected(local_mode):
         await verify(local_token())
 
 
+def test_local_audience_is_required_only_when_asked_for(local_mode):
+    aud = "http://localhost:8765/mcp"
+    assert identity.decode_claims(local_token(exp=int(time.time()) + 60, aud=[aud, "x"]), aud)["sub"] == "alice"
+    for token, wanted in [
+        (local_token(exp=int(time.time()) + 60), aud),  # no aud although one is required
+        (local_token(exp=int(time.time()) + 60, aud="http://other"), aud),  # another server's token
+        (local_token(exp=int(time.time()) + 60, aud=aud), None),  # an aud nobody asked for stays refused
+    ]:
+        with pytest.raises(identity.InvalidToken):
+            identity.decode_claims(token, wanted)
+
+
 async def test_local_expired_rejected(local_mode):
     with pytest.raises(identity.InvalidToken):
         await verify(local_token(exp=int(time.time()) - 5))

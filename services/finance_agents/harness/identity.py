@@ -1,4 +1,5 @@
-"""JWT -> Principal. local: HS256 with HR_JWT_SECRET. cognito: JWKS (httpx, cached) + iss/aud/token_use check.
+"""JSON Web Token (JWT) -> Principal. local: shared-secret (HS256) with HR_JWT_SECRET. cognito: JSON Web Key Set (JWKS,
+httpx, cached) + iss/aud/token_use check.
 
 Who the caller IS comes from the token; what they MAY do comes from the database (authz.group_cache),
 token groups are a hint only. `exp` is required in both modes. Any failure raises InvalidToken; callers
@@ -62,8 +63,10 @@ def _jwks(pool_id: str, region: str) -> dict:
     return httpx.get(url, timeout=5).json()
 
 
-def decode_claims(token: str) -> dict:
-    """Signature + exp (required) + (cognito) iss/aud/token_use verified. Returns the raw claims."""
+def decode_claims(token: str, audience: str | None = None) -> dict:
+    """Signature + exp (required) + (cognito) iss/aud/token_use verified. Returns the raw claims.
+    local: a token with an `aud` is refused unless `audience` names it (a list holding it is fine), and with an
+    `audience` a token without one is refused: a service accepts tokens minted for it and no other."""
     try:
         if settings.hr_jwt_mode == "cognito":
             issuer = f"https://cognito-idp.{settings.cognito_region}.amazonaws.com/{settings.cognito_user_pool_id}"
@@ -81,7 +84,8 @@ def decode_claims(token: str) -> dict:
                 settings.hr_jwt_secret,
                 algorithms=["HS256"],
                 issuer=LOCAL_ISSUER,
-                options={"require_exp": True},
+                audience=audience,
+                options={"require_exp": True, "require_aud": audience is not None},
             )
     except Exception as exc:
         raise InvalidToken(str(exc)) from None
@@ -105,9 +109,13 @@ def identity_from_claims(claims: dict) -> tuple[str, str]:
 
 
 async def verify_token(
-    token: str, *, org_resolver: OrgResolver = org_id_by_slug, groups: GroupCache | None = None
+    token: str,
+    *,
+    audience: str | None = None,
+    org_resolver: OrgResolver = org_id_by_slug,
+    groups: GroupCache | None = None,
 ) -> Principal:
-    claims = decode_claims(token)
+    claims = decode_claims(token, audience)
     user, org = identity_from_claims(claims)
     org_id = await org_resolver(org)
     try:
