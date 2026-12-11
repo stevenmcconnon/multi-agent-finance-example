@@ -6,6 +6,7 @@ test-only version definition registered here; the shipped versions are unchanged
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import sys
@@ -15,6 +16,8 @@ import pytest
 from finance_agents.authz import audit
 from finance_agents.close import feedback, graph, memory, presentation, runlog, service, versions, wiring
 from finance_agents.close.agents import analyst, reconciler
+from finance_agents.close.anomaly import ranker
+from finance_agents.close.memory import store
 from finance_agents.config import settings
 from finance_agents.harness import runner
 
@@ -75,6 +78,49 @@ async def test_the_replay_never_reaches_a_paid_model_a_real_ledger_or_a_real_fil
     assert (audit.AUDIT_SINK, runner.IDEMPOTENCY, graph.time, service.time, feedback.FEEDBACK_FILE) == before
     assert (versions._rollout, versions._cleared) == (None, None) and runlog._sink is None
     assert isinstance(memory.current(), memory.InMemoryMemory)
+
+
+# Every dependency the sandbox replaces, listed here independently of replay.py, so one it forgets to restore fails.
+REPLACED = [
+    (audit, "AUDIT_SINK"),
+    (runner, "IDEMPOTENCY"),
+    (feedback, "FEEDBACK_FILE"),
+    (graph, "time"),
+    (service, "time"),
+    (runlog, "_sink"),
+    (store, "_store"),
+    (ranker, "_history"),
+    (versions, "_rollout"),
+    (versions, "_cleared"),
+    (wiring, "_gateway"),
+    (wiring, "_registry"),
+    (wiring, "_checkpointer"),
+    (wiring, "_books"),
+    (wiring, "_compiled"),
+]
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["normal exit", "exception"])
+def test_the_sandbox_puts_back_the_exact_objects_it_replaced(monkeypatch, fails):
+    sentinels = {}
+    for module, name in REPLACED:
+        sentinels[module, name] = object()
+        monkeypatch.setattr(module, name, sentinels[module, name])
+    fitted = {("acme-us", "2026-11", "baseline"): "a fit made before the sandbox"}
+    monkeypatch.setattr(ranker, "_models", dict(fitted))
+    models = ranker._models
+    clock = object()
+
+    class Boom(Exception):
+        pass
+
+    with pytest.raises(Boom) if fails else contextlib.nullcontext():
+        with replay.sandbox(runlog.ListSink(), versions.Rollout(), clock):
+            assert graph.time is clock and runlog._sink is not sentinels[runlog, "_sink"]  # it did replace them
+            if fails:
+                raise Boom
+    assert [(m.__name__, n) for m, n in REPLACED if getattr(m, n) is not sentinels[m, n]] == []
+    assert ranker._models is models and models == fitted  # the fitted-model cache holds what it held before
 
 
 async def test_drift_in_an_amount_is_a_hard_failure_naming_the_run(faulty, monkeypatch):

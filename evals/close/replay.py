@@ -57,8 +57,10 @@ from finance_agents.close import (  # noqa: E402
     versions,
     wiring,
 )
+from finance_agents.close.anomaly import ranker as anomaly_ranker  # noqa: E402
 from finance_agents.close.anomaly import synthetic as anomaly_synthetic  # noqa: E402
 from finance_agents.close.ledger import MemoryLedger  # noqa: E402
+from finance_agents.close.memory import store as memory_store  # noqa: E402
 from finance_agents.close.tools import close_registry  # noqa: E402
 from finance_agents.contracts import Principal  # noqa: E402
 from finance_agents.gateway import FakeGateway  # noqa: E402
@@ -77,33 +79,70 @@ def principals(org_id: UUID, slug: str = "replay") -> tuple[Principal, Principal
     )
 
 
+# What a replay replaces, as (module, global). Each is read before the sandbox opens and that same object is assigned
+# back when it closes. The modules' configure() functions are not used to restore: called bare they set the defaults,
+# not what the caller had, and wiring.configure() also resets the memory store.
+REPLACED = (
+    (audit, "AUDIT_SINK"),
+    (runner, "IDEMPOTENCY"),
+    (feedback, "FEEDBACK_FILE"),
+    (graph, "time"),
+    (service, "time"),
+    (runlog, "_sink"),
+    (memory_store, "_store"),
+    (anomaly_ranker, "_history"),
+    (versions, "_rollout"),
+    (versions, "_cleared"),
+    (wiring, "_gateway"),
+    (wiring, "_registry"),
+    (wiring, "_checkpointer"),
+    (wiring, "_books"),
+    (wiring, "_compiled"),
+)
+
+
 @contextmanager
 def sandbox(sink: runlog.RunSink, rollout: versions.Rollout, clock: Any = None) -> Iterator[None]:
-    """Everything a close touches outside itself, pointed somewhere harmless, and put back afterwards."""
-    saved = (audit.AUDIT_SINK, runner.IDEMPOTENCY, feedback.FEEDBACK_FILE, graph.time, service.time)
+    """Everything a close touches outside itself, pointed somewhere harmless, and put back afterwards, on a normal exit
+    and on an exception alike. Every dependency, how it is saved, how it is restored:
+
+      dependency                                   saved                        restored
+      audit.AUDIT_SINK (audit rows)                the object, by reference     that object assigned back
+      runner.IDEMPOTENCY (set by `wire`)           the object, by reference     that object assigned back
+      feedback.FEEDBACK_FILE (rejection notes)     the object, by reference     that object assigned back
+      graph.time, service.time (the clock)         the objects, by reference    those objects assigned back
+      runlog._sink (the run log)                   the object, by reference     that object assigned back
+      memory.store._store (close memory)           the object, by reference     that object assigned back
+      anomaly.ranker._history (scorer history)     the object, by reference     that object assigned back
+      anomaly.ranker._models (fitted-model cache)  a copy of its contents       the same dict emptied and refilled
+      versions._rollout, versions._cleared         the objects, by reference    those objects assigned back
+      wiring._gateway, _registry, _checkpointer,   the objects, by reference    those objects assigned back
+        _books, _compiled (set by `wire`)
+    """
+    saved = [getattr(module, name) for module, name in REPLACED]
+    fitted = dict(anomaly_ranker._models)  # models fitted on the caller's history; the sandbox fits on its own
 
     async def nowhere(*_: Any) -> None:
         return None
 
-    with tempfile.TemporaryDirectory() as tmp:
-        audit.AUDIT_SINK = nowhere
-        feedback.FEEDBACK_FILE = Path(tmp) / "rejections.jsonl"
-        runlog.configure(sink)
-        memory.configure(memory.InMemoryMemory())  # what past closes taught the agent must not leak between replays
-        # Every entity gets the demo entity's synthetic history, so the attention scorers have something to fit on.
-        anomaly.configure(lambda _entity, period: anomaly_synthetic.demo_history("acme-us", period))
-        versions.configure(rollout, lambda: set(versions.VERSIONS))  # the replay IS the gate: any version may be tried
-        if clock:
-            graph.time = service.time = clock  # a simulated clock: the review and report nodes and `decide` read `time`
-        try:
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            audit.AUDIT_SINK = nowhere
+            feedback.FEEDBACK_FILE = Path(tmp) / "rejections.jsonl"
+            runlog.configure(sink)
+            memory.configure(memory.InMemoryMemory())  # what past closes taught the agent must not leak between replays
+            # Every entity gets the demo entity's synthetic history, so the attention scorers have something to fit on.
+            anomaly.configure(lambda _entity, period: anomaly_synthetic.demo_history("acme-us", period))
+            # The replay IS the gate: any version may be tried.
+            versions.configure(rollout, lambda: set(versions.VERSIONS))
+            if clock:  # a simulated clock: the review and report nodes and `decide` read `time`
+                graph.time = service.time = clock
             yield
-        finally:
-            audit.AUDIT_SINK, runner.IDEMPOTENCY, feedback.FEEDBACK_FILE, graph.time, service.time = saved
-            runlog.configure()
-            memory.configure()
-            anomaly.configure()
-            versions.configure()
-            wiring.configure()
+    finally:
+        for (module, name), value in zip(REPLACED, saved, strict=True):
+            setattr(module, name, value)
+        anomaly_ranker._models.clear()
+        anomaly_ranker._models.update(fitted)
 
 
 def wire(books_ref: dict[str, Any]) -> None:

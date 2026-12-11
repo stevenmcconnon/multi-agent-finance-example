@@ -216,6 +216,10 @@
         "passed": 1,
         "total": 1
       },
+      "test_the_sandbox_puts_back_the_exact_objects_it_replaced": {
+        "passed": 2,
+        "total": 2
+      },
       "test_withheld_and_shown_flips_are_reported_and_a_changed_treatment_also_fails": {
         "passed": 1,
         "total": 1
@@ -419,6 +423,8 @@
     "test_replay.py::test_the_committed_log_is_the_generators_output",
     "test_replay.py::test_the_log_is_labelled_synthetic_and_holds_no_personal_text",
     "test_replay.py::test_the_replay_never_reaches_a_paid_model_a_real_ledger_or_a_real_file",
+    "test_replay.py::test_the_sandbox_puts_back_the_exact_objects_it_replaced[exception]",
+    "test_replay.py::test_the_sandbox_puts_back_the_exact_objects_it_replaced[normal exit]",
     "test_replay.py::test_withheld_and_shown_flips_are_reported_and_a_changed_treatment_also_fails"
   ]
 }
