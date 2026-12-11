@@ -5,7 +5,8 @@ API_URL := http://localhost:$(or $(API_PORT),8000)
 # pytest, ruff and mypy live in the `dev` extra
 UV      := uv run --extra dev
 
-.PHONY: up up-bedrock down logs migrate seed ingest ingest-rebuild ingest-latest warm test lint web tf-validate tf-plan tf-destroy
+.PHONY: up up-bedrock down logs migrate seed ingest ingest-rebuild ingest-latest warm test lint web tf-validate tf-plan tf-destroy \
+        close-demo recon ledger test-go test-rust test-all policies eval-gate eval-baseline mcp-lock replay cohort-report events-demo studio
 
 up:
 	docker compose up -d --build
@@ -59,6 +60,27 @@ lint:
 web:
 	cd apps/web && pnpm dev
 
+# ---------- month-end close (docs/CLOSE.md); none of these need the stack up ----------
+close-demo:       ## one month-end close, offline: alice prepares, carol approves every entry
+	uv run python -m finance_agents.close run
+
+recon:            ## build the Rust reconciliation engine; HR_RECON_ENGINE=rust then uses it
+	cd services/recon-rs && cargo build --release
+
+policies:         ## the four finance policies, embedded into Postgres for HR_POLICY_RETRIEVER=database (needs `make up`; idempotent)
+	$(CLI) policies
+
+ledger:           ## run the Go ledger service on :8090; HR_LEDGER_URL=http://localhost:8090 then uses it
+	cd services/ledger-go && go run .
+
+test-go:
+	cd services/ledger-go && go vet ./... && go test -race ./...
+
+test-rust:
+	cd services/recon-rs && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+
+test-all: recon test test-go test-rust eval-gate replay   ## every language, then the regression gate and replay; `recon` first so the parity test runs instead of skipping
+
 tf-validate:
 	terraform fmt -check -recursive infra/terraform
 	cd $(TF_DEV) && terraform init -backend=false -input=false && terraform validate
@@ -68,3 +90,27 @@ tf-plan:
 
 tf-destroy:
 	scripts/teardown.sh
+
+# ---------- regression gate for the offline evals (evals/README.md, "Regression gate") ----------
+eval-gate:        ## run the eval suites and fail if any category, passing case or dataset got worse than evals/baseline.json
+	$(UV) python evals/gate.py
+
+eval-baseline:    ## rewrite evals/baseline.json from a fresh run; a person reviews the diff and commits it
+	$(UV) python evals/gate.py --write
+
+mcp-lock:         ## rewrite the pinned tool contracts after a reviewed change; commit the diff
+	$(UV) python -m finance_agents.mcp_server.lock
+
+studio:           ## LangGraph Studio's local server on :2024 (chat and close graphs, offline); a developer tool, never expose it
+	LANGGRAPH_CLI_NO_ANALYTICS=1 uv run --extra studio langgraph dev --no-browser --port 2024
+
+events-demo:      ## a simulated queue: good event, duplicate, poison, a viewer, a ledger outage; then a redrive
+	$(UV) python -m finance_agents.events demo
+
+# ---------- versions as cohorts and replay of the run log (docs/adr/0016, evals/README.md); offline, no stack ----------
+CANDIDATE ?= v2
+replay:           ## replay the SIMULATED run log through CANDIDATE (default v2); exits 1 on drift or a guardrail regression
+	$(UV) python evals/replay.py --candidate $(CANDIDATE)
+
+cohort-report:    ## per-version table and a plain verdict, from the SIMULATED run log
+	$(UV) python evals/cohorts.py

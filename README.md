@@ -69,6 +69,36 @@ AI agent cannot execute a write by itself.
 
 See [the complete demo script](docs/DEMO.md) for the prompts, screenshots, and narration.
 
+## Month-end close
+
+A second slice applies the same harness to an accounting close. A LangGraph team reconciles one entity's bank
+and payables, drafts the adjusting journal entries, explains what moved, and stops for a second person before
+anything posts. Two rules hold: the model never produces a number, and the preparer cannot approve.
+
+```
+make close-demo      # runs offline: alice prepares, carol approves, the period closes
+```
+
+| Piece | Where |
+|---|---|
+| Deterministic checks, tools, team and graph (Python) | `services/finance_agents/close/` |
+| Ledger service that enforces separation of duties (Go) | `services/ledger-go/` |
+| Reconciliation engine held to the Python answer (Rust) | `services/recon-rs/` |
+| Multi-day approval wait and escalation (Temporal) | `services/finance_agents/close/workflow.py` |
+| Open Authorization (OAuth) 2.1 tool server, agent-to-agent endpoint, LangChain adapter | `mcp_server/http.py`, `a2a/`, `harness/langchain_tools.py` |
+| Scenario months with answer keys, adversarial and permission cases, and a regression gate | `evals/`, `make eval-gate` |
+| Controller's approval screen | `apps/web/src/pages/ClosePage.tsx` |
+| Tracing, close metrics, model usage per organization | `services/finance_agents/observability/` |
+| Pinned tool contracts, model routing table | `mcp_server/lock.py`, `gateway/routes.py` |
+| Anomaly ranking model, callable as a tool (ranks attention, never produces a number) | `services/finance_agents/close/anomaly.py` |
+| Policy search through the hybrid, access-controlled retrieval; year-end closing entry as a second approval | `close/policies.py`, `close/year_end.py` |
+| Memory of the controller's earlier decisions (informs, never decides) | `close/memory.py` |
+| Event-driven start with a dead-letter queue and redrive (`make events-demo`) | `services/finance_agents/events/` |
+| Versions released as cohorts, replay of logged runs (`make replay`, `make cohort-report`) | `close/versions.py`, `evals/replay.py` |
+| LangGraph Studio (`make studio`) and opt-in LangSmith tracing | `langgraph.json`, `observability/` |
+
+Start with the [month-end close tour](docs/CLOSE.md).
+
 ## How the multi-agent system works
 
 A Supervisor orchestrates six specialized agent roles. Deterministic code owns permissions, tool
@@ -181,7 +211,7 @@ Useful commands:
 ```sh
 make logs    # follow service logs
 make test    # run the test and evaluation suites
-make lint    # run formatting, lint, and type checks
+make lint    # install locked web dependencies, then run formatting, lint, and type checks
 make down    # stop the local stack
 ```
 
@@ -255,6 +285,8 @@ Bedrock · Amazon Cognito · Amazon Verified Permissions · OpenTelemetry · Pho
 
 - [Demo script](docs/DEMO.md) — what to click, say, and observe
 - [Code tour](docs/TOUR.md) — one request from token verification to stored checkpoint
+- [Month-end close tour](docs/CLOSE.md) — the close slice in run order: checks, tools, team, ledger, approval
+- [Discovery write-up](docs/DISCOVERY.md) — how the close was scoped, rolled out and measured
 - [Architecture](docs/ARCHITECTURE.md) — layers, interfaces, data stores, and production tradeoffs
 - [Security](docs/SECURITY.md) — trust boundaries, threats, and controls
 - [Guardrails](docs/GUARDRAILS.md) — every control mapped to its owner, test, and local/cloud behavior

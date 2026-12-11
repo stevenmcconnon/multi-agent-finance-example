@@ -98,7 +98,7 @@ stub's `plan_heuristic` is deterministic) and `act` (`agent/team.py` `Researcher
 `harness/runner.py` `run_tool` is what the Researcher calls: Cedar (stop 3); the risk gate (a write tool
 returns `approval_required` unless `approved=True`); the idempotency reservation (`INSERT ... ON CONFLICT DO NOTHING RETURNING`); then the call
 inside `asyncio.timeout`, Tenacity (three attempts on `TransientError`, `TimeoutError`, `ConnectionError`) and a
-per-tool pybreaker; then `audit.record("tool.call", ...)` and one TOOL span in the trace
+per-tool pybreaker; then `audit.record("tool.call", ...)` and one TOOL span in Phoenix
 (`observability/otel.py` `record_tool_span`). `harness/budget.py` `TurnBudget.charge` is called by the graph
 around each tool and model call.
 

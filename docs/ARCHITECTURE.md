@@ -222,6 +222,6 @@ failures per tool for thirty seconds; the turn budget counts the call.
 
 **After**: the outcome is stored on the reserved key (a failed run of an idempotent tool releases the key; a
 failed non-idempotent run keeps its result so it is never re-run by accident), a `tool.call` audit row records
-tool, arguments, outcome and latency, a TOOL span joins the turn's trace, and the retrieval or answer that follows gets its own row. The
+tool, arguments, outcome and latency, a TOOL span records the guarded call in Phoenix, and the retrieval or answer that follows gets its own row. The
 checkpointer wrote the node's state; `replay` can show it. At the API boundary the output guardrail redacts
 the final text, flags uncited prose, emits its event, and leaves `answer` as the final stream event.

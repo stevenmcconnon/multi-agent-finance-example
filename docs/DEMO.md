@@ -164,3 +164,24 @@ If asked "what would you change first for production": Verified Permissions inst
 Bedrock instead of the offline stub, SharePoint Graph permissions instead of form-based ACLs, private
 subnets, a sign-in per person in place of the persona switcher, and approvals routed to Slack or Teams
 instead of the card. Every one is a setting or a named shortcut, not a rewrite.
+
+## Month-end close (the controller's screen)
+
+Say: "A close package is prepared by a team of agents; the person who approves it is a different person, and
+every figure on the screen opens the record it was computed from."
+
+1. Sign in as alice (analyst) and open **Close**. Run the close for `acme-us`, period `2026-11`. A summary strip
+   shows the period, the status in words ("Waiting for another approver") and four counts that jump to their
+   section: entries to approve, needs a person, blocks the close, timing items.
+2. The sticky bar at the bottom says alice prepared the entries, so she cannot decide. Click a dotted figure to
+   open its source record in the side panel. Balances read as debit (Dr) or credit (Cr).
+3. Switch the persona to carol (operations admin) in the header. The same thread loads for her. Press `j` to open an
+   entry, `a` to approve, `r` to reject (type a note, Ctrl+Enter saves); focus moves to the next undecided entry.
+   "Approve all remaining" in the bar stays disabled until every entry has been opened.
+4. Choose "Submit decision". A banner states the result ("Closed — 3 of 3 entries posted" or "Still open — 1 entry
+   refused: ..."), with each entry's outcome in plain words (the ledger code in small text), the items carried
+   forward, what to do next and the balances after posting. "Run details" at the bottom holds the agent version
+   and trace id.
+
+Proves: separation of duties is visible before the click and enforced by the ledger after it; the model writes no
+number the controller sees. The screen runs in the local stack (`make up`), so it needs the same Postgres as chat.

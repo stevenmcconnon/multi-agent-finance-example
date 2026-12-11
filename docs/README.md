@@ -7,6 +7,8 @@ The written explanation of the system. Start with the tour, then the architectur
 | Document | What it is |
 |---|---|
 | [`TOUR.md`](TOUR.md) | Code walk in request order, from bearer token to stored checkpoint, with file and function per stop. |
+| [`CLOSE.md`](CLOSE.md) | The month-end close slice in run order: checks, tools, team, ledger, approval, evaluations. |
+| [`DISCOVERY.md`](DISCOVERY.md) | How the close was scoped: who is asked, how steps are scored, rollout, feedback, year-end. |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | The seven layers, ports and adapters, stores by purpose, and the harness turn before, during and after. |
 | [`CONTRACTS.md`](CONTRACTS.md) | Cross-layer contracts: entry points, routes, JWT claims, auth flow, the agent team, and the demo-hardening decisions (example questions, personas, pinned corpus, models). |
 | [`SECURITY.md`](SECURITY.md) | Trust boundaries, each threat and its control, availability, and what the demo does not do. |
