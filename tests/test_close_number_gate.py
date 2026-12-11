@@ -76,6 +76,14 @@ CASES = [
         "Paid $123456789012345678901234567890.00.",
         False,
     ),
+    # Found by a live model run (2026-12-11): a true draft said the license "falls under this policy" and was withheld.
+    (
+        "a classification idiom is not a direction",
+        "It rose $3,100.00 [1]; the license falls under the policy.",
+        ROSE,
+        False,
+    ),
+    ("the idiom does not hide a real fall", "It falls under the policy and fell $3,100.00 [1].", ROSE, True),
     # Stated limits: code does not catch these; the second-model verifier is the control, and it is a model.
     ("LIMIT: a number spelled out in words", "Software expense rose by nine thousand dollars [1].", ROSE, False),
     ("LIMIT: a true figure in the wrong role", "The prior month was $8,100.00 [1].", ROSE, False),

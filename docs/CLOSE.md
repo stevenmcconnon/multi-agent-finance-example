@@ -741,6 +741,8 @@ text, are listed with their tests in [GUARDRAILS.md](GUARDRAILS.md) under "Month
   `HR_LEDGER_URL=http://localhost:8090 uv run python -m finance_agents.close run --trace`: the collector reported 25
   spans, Phoenix listed them under `multi-agent-finance`, and the Go ledger's log carried the same trace id. The A2A
   and MCP entry points, the Temporal worker helper (only the test server) and the alert rules were not run live.
+- A real model ran the close once, on 2026-12-11, through the Anthropic API (`make close-demo-live`), not Bedrock:
+  docs/LIVE_RUN_2026-12-11.md has the output and the two defects that run found. One month, one variance, one run.
 - The anomaly model's figures are from synthetic data with anomalies planted by the author, not from real books.
 - The second-model check of explanations (`evals/close/judge_variance.py`) has never been run against a live model.
 - LangSmith tracing was configured and never run; nothing was sent to it. The Studio server was run locally and driven

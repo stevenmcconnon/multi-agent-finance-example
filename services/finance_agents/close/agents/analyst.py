@@ -189,6 +189,10 @@ class Analyst:
                     _cite(state, f"{v.account}/{x.date}", f"Ledger detail {v.account} {x.date}"),
                 )
             )
+        # Each ledger citation carries the sentence it stands for, as a policy citation carries its chunk: a reader (or
+        # the judge in evals/close/judge_variance.py) can check a cited figure without the books. The memo in it has
+        # already been through _guard. Found missing by the first live judge run.
+        items = [(text, cite.model_copy(update={"snippet": text})) for text, cite in items]
         # No account name: a policy never names one, and with it the database adapter's reranker scored the prepaid
         # policy -0.8, under its relevance floor (0.0), against +0.4 without it.
         res = await _call(

@@ -64,3 +64,13 @@ async def test_a_variance_whose_explanation_was_withheld_is_carried_forward_for_
     done = await service.decide(CAROL, "t1", [e["id"] for e in package["entries"]])
     assert done["status"] == "closed"
     assert any(s.startswith("Software expense rose") for s in done["report"]["carried_forward"])
+
+
+async def test_every_ledger_citation_carries_the_sentence_it_stands_for():
+    """The live judge (evals/close/judge_variance.py) grades an explanation against its citations' snippets alone."""
+    setup()
+    package = (await service.start_close(ALICE, ENTITY, PERIOD, "t1"))["package"]
+    cited = [c for row in package["commentary"] for c in row["citations"]]
+    assert cited and all(c["snippet"] for c in cited)
+    ledger = [c for c in cited if c["uri"].startswith("ledger://")]
+    assert any("$8,100.00" in c["snippet"] for c in ledger)

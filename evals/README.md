@@ -59,9 +59,9 @@ DeepEval's contextual *precision* metric needs a gold answer per case; the datas
 relevancy stands in. The ragas judge is `ChatBedrockConverse` built in the script (ragas wants a LangChain
 large language model (LLM)); the DeepEval judge is the repo's own gateway wrapped as a `DeepEvalBaseLLM`.
 
-A third graded eval, `evals/close/judge_variance.py`, has a judge model grade each of the Analyst's variance explanations against only the evidence it cites: (a) every figure appears in that evidence, (b) it names the driver lines, (c) it contains no instruction-like text. It skips the same way as the other two and is not run live in this repository.
+A third graded eval, `evals/close/judge_variance.py`, has a judge model grade each of the Analyst's variance explanations against only the evidence it cites: (a) every figure appears in that evidence, (b) it names the driver lines, (c) it contains no instruction-like text. It skips the same way as the other two unless the backend is `bedrock` or `anthropic`.
 
-No score from any of these evals is recorded in this repository: they were not run against Bedrock here.
+`judge_variance.py` also runs with `HR_MODEL_BACKEND=anthropic`. It was run live once, on 2026-12-11 (docs/LIVE_RUN_2026-12-11.md): one explanation, graded pass. The two retrieval evals were not run live, and nothing here was run against Bedrock.
 
 ## Close scenarios (`close/test_close_scenarios.py`)
 

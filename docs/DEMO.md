@@ -13,7 +13,8 @@ The header pill reads **Models: offline stub**. Say it before anyone asks: "Loca
 called. Planner, Writer and Judge run a deterministic stand-in so the whole control flow works with no cloud
 credentials. `make up-bedrock` runs the same stack with Claude Sonnet 5.5 and Claude Haiku 5.5 on Amazon
 Bedrock; that mode calls Amazon Web Services (AWS), costs money per question, and has not been run live
-yet."
+yet. The month-end close has been run once against the same two models through the Anthropic API instead
+(`make close-demo-live`); docs/LIVE_RUN_2026-12-11.md is the record."
 
     In production: Claude on Amazon Bedrock plans, writes and verifies.
     In this demo: the offline stub does, because the quickstart must cost $0 and need no cloud account.

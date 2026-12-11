@@ -92,8 +92,13 @@ def _numbers(text: str) -> set[Figure]:
     return out
 
 
+# "falls under the policy", "falls within the period": a classification, not a direction. A live model wrote the
+# first in a true draft and the gate withheld it; the phrase is removed before direction words are read.
+_IDIOM = re.compile(r"\b(?:fall|falls|fell|falling|fallen)\s+(?:under|within|into|outside)\b")
+
+
 def _directions(text: str) -> set[str]:
-    words = set(re.findall(r"[a-z]+", text.lower()))
+    words = set(re.findall(r"[a-z]+", _IDIOM.sub(" ", text.lower())))
     return {d for d, listed in (("up", _UP), ("down", _DOWN)) if words & listed}
 
 
@@ -122,7 +127,8 @@ def number_gate(draft: str, evidence: str) -> list[str]:
     put on the wrong account, line or period inside the same evidence (each is found somewhere in it); a direction
     word outside the two lists ("climbed"). The second-model verifier is the control for those, and it is a model,
     not a proof. A listed word counts wherever it stands ("paid down" is down), which can withhold a true draft: a
-    person then explains the variance."""
+    person then explains the variance. One idiom is exempt ("falls under", "falls within", "falls into", "falls
+    outside"): a classification, found withheld in a live run."""
     held = _numbers(evidence)
     sizes = {(kind, value) for kind, _, value in held}
     said = _numbers(_CITE.sub("", draft))
