@@ -162,6 +162,153 @@
             "attributes": {}
           }
         }
+      },
+      "tool:bank_reconciliation": {
+        "memberOf": [
+          {
+            "id": "ReadTools"
+          }
+        ],
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "Org"
+          ],
+          "context": {
+            "type": "Record",
+            "attributes": {}
+          }
+        }
+      },
+      "tool:subledger_tieout": {
+        "memberOf": [
+          {
+            "id": "ReadTools"
+          }
+        ],
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "Org"
+          ],
+          "context": {
+            "type": "Record",
+            "attributes": {}
+          }
+        }
+      },
+      "tool:flux_analysis": {
+        "memberOf": [
+          {
+            "id": "ReadTools"
+          }
+        ],
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "Org"
+          ],
+          "context": {
+            "type": "Record",
+            "attributes": {}
+          }
+        }
+      },
+      "tool:score_anomalies": {
+        "memberOf": [
+          {
+            "id": "ReadTools"
+          }
+        ],
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "Org"
+          ],
+          "context": {
+            "type": "Record",
+            "attributes": {}
+          }
+        }
+      },
+      "tool:propose_journal_entry": {
+        "memberOf": [
+          {
+            "id": "ReadTools"
+          }
+        ],
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "Org"
+          ],
+          "context": {
+            "type": "Record",
+            "attributes": {}
+          }
+        }
+      },
+      "tool:post_journal_entry": {
+        "memberOf": [
+          {
+            "id": "WriteTools"
+          }
+        ],
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "Org"
+          ],
+          "context": {
+            "type": "Record",
+            "attributes": {}
+          }
+        }
+      },
+      "tool:close_period": {
+        "memberOf": [
+          {
+            "id": "WriteTools"
+          }
+        ],
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "Org"
+          ],
+          "context": {
+            "type": "Record",
+            "attributes": {}
+          }
+        }
+      },
+      "tool:close_decide": {
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "Org"
+          ],
+          "context": {
+            "type": "Record",
+            "attributes": {}
+          }
+        }
       }
     }
   }
