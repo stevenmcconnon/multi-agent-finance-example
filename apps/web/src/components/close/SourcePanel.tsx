@@ -1,17 +1,22 @@
+// The record a figure was computed from, in a native modal <dialog>. It does not decide what to show or where focus returns: the page does.
 import { useEffect, useRef } from "react";
 import type { Source } from "@/lib/close";
-import CitationList from "./CitationList";
+import CitationList from "@/components/CitationList";
 
-/** The record a figure was computed from. Focus moves in on open (the page returns it to the figure on close); Escape closes. */
+/** showModal() gives the browser's own focus containment, inert background and Escape; Escape fires `close`, which calls onClose. */
 export default function SourcePanel({ source, onClose }: { source: Source; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => closeButton.current?.focus(), []);
+  useEffect(() => {
+    dialog.current?.showModal();
+    closeButton.current?.focus();
+  }, []);
   return (
-    <aside
-      role="dialog"
+    <dialog
+      ref={dialog}
       aria-labelledby="source-title"
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
-      className="fixed inset-y-0 right-0 z-10 flex w-full flex-col gap-3 overflow-y-auto border-l border-neutral-300 bg-white p-4 shadow-xl sm:w-96 dark:border-neutral-700 dark:bg-neutral-900"
+      onClose={onClose}
+      className="fixed inset-y-0 right-0 left-auto z-10 m-0 h-dvh max-h-none w-full max-w-none open:flex flex-col gap-3 overflow-y-auto border-l border-neutral-300 bg-white p-4 text-inherit shadow-xl backdrop:bg-transparent sm:w-96 dark:border-neutral-700 dark:bg-neutral-900"
     >
       <div className="flex items-start gap-2">
         <h2 id="source-title" className="min-w-0 flex-1 break-words font-semibold">
@@ -34,6 +39,6 @@ export default function SourcePanel({ source, onClose }: { source: Source; onClo
       )}
       {source.citations && (source.citations.length ? <CitationList citations={source.citations} first={source.first} /> : <p className="text-sm text-neutral-500">No source records were attached.</p>)}
       {!source.rows.length && !source.citations && <p className="text-sm text-neutral-500">No source records were attached.</p>}
-    </aside>
+    </dialog>
   );
 }

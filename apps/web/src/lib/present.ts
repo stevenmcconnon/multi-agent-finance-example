@@ -1,4 +1,5 @@
 // Pure wording helpers: what a person reads instead of a model id, an HTTP body or a reason code. No deps, so node --test runs them.
+import { refusalText } from "./close.ts";
 
 export function modelName(id: string): string {
   if (id === "fake" || id === "offline-stub") return "offline stub";
@@ -30,6 +31,12 @@ export function errorSentence(status: number, body: string): string {
     // not JSON: keep the text
   }
   if (status === 401) return SESSION_EXPIRED;
+  // a refused decision: {"detail": {"code": "...", "message": "..."}}
+  const coded = detail as { code?: unknown; message?: unknown } | null;
+  if ((status === 403 || status === 422) && typeof coded?.code === "string") {
+    const words = refusalText(coded.code);
+    return words !== coded.code ? words : typeof coded.message === "string" && coded.message ? coded.message : `The API refused it (${coded.code.replaceAll("_", " ")}).`;
+  }
   if (status === 403) return typeof detail === "string" && detail.includes("thread") ? THREAD_OWNER : "This identity is not permitted to do that.";
   if (status === 429) return "Too many questions in a minute. Wait a moment and try again.";
   if (status === 422) {

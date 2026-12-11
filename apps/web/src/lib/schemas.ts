@@ -118,22 +118,20 @@ export type Config = z.infer<typeof Config>;
 
 export const TokenResponse = z.object({ token: z.string() });
 
-export const CognitoTokens = z.object({ id_token: z.string() });
-
 // Month-end close (docs/CLOSE.md, services/finance_agents/close/graph.py). Unknown fields are tolerated; the ones the
 // screen reads are required.
 const Cents = z.number().int();
 export const JournalLine = z.object({ account: z.string(), debit_cents: Cents, credit_cents: Cents });
 export type JournalLine = z.infer<typeof JournalLine>;
 
-// A model's ranking of where to look first (close/anomaly.py). It is a suggestion: nothing reads it to decide.
+// A model's ranking of where to look first (close/anomaly/). It is a suggestion: nothing reads it to decide.
 export const Attention = z.object({ score: z.number(), percentile: z.number().int(), reasons: z.array(z.string()) });
 export type Attention = z.infer<typeof Attention>;
 
 export const Balance = z.object({ account: z.string(), name: z.string(), before_cents: Cents, after_cents: Cents });
 export type Balance = z.infer<typeof Balance>;
 
-// What the close remembers from earlier periods (close/memory.py). It informs a controller and decides nothing; it is
+// What the close remembers from earlier periods (close/memory/). It informs a controller and decides nothing; it is
 // untrusted text (a controller's note), so the screen only ever renders it as a quotation.
 export const EarlierForEntry = z.object({
   rejected_before: z
@@ -218,13 +216,29 @@ export const WorthALook = z.object({
 });
 export type WorthALook = z.infer<typeof WorthALook>;
 
+// Where the books came from. A kind this app does not know is dropped rather than failing the whole close screen.
+export const BooksSource = z.object({ kind: z.enum(["demo", "generated"]), seed: z.string().nullable().default(null), note: z.string().default("") });
+export type BooksSource = z.infer<typeof BooksSource>;
+
+// GET /close/periods: the entities and months the API can close, and the range of months it can generate. null = cannot generate.
+export const PeriodMenu = z.object({
+  entities: z.array(
+    z.object({ entity: z.string(), periods: z.array(z.object({ period: z.string(), label: z.string(), source: z.string(), note: z.string().default("") })) }),
+  ),
+  generate: z.object({ from: z.string(), to: z.string() }).nullable().default(null),
+});
+export type PeriodMenu = z.infer<typeof PeriodMenu>;
+
 export const ClosePackage = z.object({
+  books_source: BooksSource.optional().catch(undefined),
   agent_version: z.string().optional(),
   release: Release.nullable().optional(),
   entity: z.string(),
   period: z.string(),
   prepared_by: z.string(),
   entries: z.array(CloseEntry),
+  // Entries posted in an earlier run of a year-end close: shown read-only, never decided. Absent = none.
+  posted_earlier: z.array(CloseEntry).default([]),
   timing: z.array(CloseFinding),
   needs_a_person: z.array(CloseFinding),
   commentary: z.array(Commentary),
@@ -243,6 +257,7 @@ export const ClosePackage = z.object({
 export type ClosePackage = z.infer<typeof ClosePackage>;
 
 export const CloseReport = z.object({
+  books_source: BooksSource.optional().catch(undefined),
   status: z.string(),
   reason: z.string().default(""),
   entity: z.string(),
@@ -251,6 +266,7 @@ export const CloseReport = z.object({
   carried_forward: z.array(z.string()).default([]),
   commentary: z.array(Commentary).default([]),
   entries: z.array(CloseEntry),
+  posted_earlier: z.array(CloseEntry).default([]), // always present on a final report; shown read-only
   posted: z.array(z.object({ id: z.string(), ok: z.boolean(), error: z.string().nullable().optional() })),
   accounts: z.record(z.string(), z.string()).default({}),
   unadjusted_trial_balance: z.record(z.string(), Cents).default({}),

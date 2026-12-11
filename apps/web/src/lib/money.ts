@@ -1,7 +1,7 @@
 // Money is integer cents end to end; a float never reaches the screen.
 import type { JournalLine } from "./schemas.ts";
 
-/** Same format as `usd` in close/team.py: "-$1,234.50". Throws on anything that is not a safe integer. */
+/** Same format as `usd` in close/presentation.py: "-$1,234.50". Throws on anything that is not a safe integer. */
 export function usd(cents: number): string {
   if (!Number.isSafeInteger(cents)) throw new RangeError(`not integer cents: ${cents}`);
   const abs = Math.abs(cents);

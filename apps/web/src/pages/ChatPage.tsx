@@ -2,6 +2,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import AnswerCard from "@/components/AnswerCard";
 import EventTimeline, { type TimelineItem } from "@/components/EventTimeline";
+import Hint from "@/components/Hint";
 import HitlCard from "@/components/HitlCard";
 import { PERSONAS, approve, errorMessage, getMe, getToken, streamChat, switchPersona } from "@/lib/api";
 
@@ -159,14 +160,14 @@ export default function ChatPage() {
             <div className="flex flex-wrap items-center gap-2 border-b border-neutral-300 pb-1 text-sm dark:border-neutral-700">
               <span className="font-semibold">{t.user}</span>
               {t.groups.map((g) => (
-                <span key={g} className="rounded bg-neutral-200 px-1.5 py-0.5 text-xs dark:bg-neutral-800">
+                <Hint key={g} k="nav.group" mode="term"><span className="rounded bg-neutral-200 px-1.5 py-0.5 text-xs dark:bg-neutral-800">
                   {g}
-                </span>
+                </span></Hint>
               ))}
               {policy?.type === "policy" && (
-                <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${policy.data.allow ? "bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-200" : "bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-200"}`}>
+                <Hint k={policy.data.allow ? "chat.policyAllow" : "chat.policyDeny"} mode="term"><span className={`rounded px-1.5 py-0.5 text-xs font-medium ${policy.data.allow ? "bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-200" : "bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-200"}`}>
                   policy {policy.data.allow ? "allow" : "deny"}
-                </span>
+                </span></Hint>
               )}
             </div>
           )}
@@ -188,9 +189,9 @@ export default function ChatPage() {
           {done && !busy && (
             <div className="flex flex-wrap gap-2">
               {PERSONAS.filter((p) => p.user !== t.user).map((p) => (
-                <button key={p.user} onClick={() => reAsk(t, p.user)} className="rounded-full border border-blue-300 px-3 py-1 text-xs text-blue-700 hover:bg-blue-50 dark:border-blue-700 dark:text-blue-300 dark:hover:bg-blue-950">
+                <Hint key={p.user} k="chat.reask"><button onClick={() => reAsk(t, p.user)} className="rounded-full border border-blue-300 px-3 py-1 text-xs text-blue-700 hover:bg-blue-50 dark:border-blue-700 dark:text-blue-300 dark:hover:bg-blue-950">
                   Re-ask as {p.user}
-                </button>
+                </button></Hint>
               ))}
             </div>
           )}
@@ -202,16 +203,16 @@ export default function ChatPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <h1 className="text-xl font-semibold">Chat</h1>
-        <span className="truncate font-mono text-xs text-neutral-500">thread {threadId}</span>
+        <Hint k="chat.thread" mode="term" className="min-w-0 truncate font-mono text-xs text-neutral-500">thread {threadId}</Hint>
         <span className="ml-auto flex gap-3">
           {turns.length > 0 && (
-            <Link to={`/threads/${threadId}`} className="underline">
+            <Hint k="chat.replay"><Link to={`/threads/${threadId}`} className="underline">
               Replay this turn
-            </Link>
+            </Link></Hint>
           )}
-          <button onClick={newThread} disabled={busy} className="rounded border border-neutral-300 px-2 py-1 hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800">
+          <Hint k={busy ? "common.busy" : "chat.newThread"} disabled={busy}><button onClick={newThread} disabled={busy} className="rounded border border-neutral-300 px-2 py-1 hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800">
             New thread
-          </button>
+          </button></Hint>
         </span>
       </div>
 
@@ -234,9 +235,9 @@ export default function ChatPage() {
           <ul className="grid gap-2 sm:grid-cols-2">
             {EXAMPLES.map((ex) => (
               <li key={ex.q} className="min-w-0">
-                <button type="button" onClick={() => tryExample(ex.q)} disabled={busy} className="max-w-full rounded-2xl border border-blue-300 px-3 py-1 text-left text-sm text-blue-700 hover:bg-blue-50 disabled:opacity-50 dark:border-blue-700 dark:text-blue-300 dark:hover:bg-blue-950">
+                <Hint k={busy ? "common.busy" : null} disabled={busy}><button type="button" onClick={() => tryExample(ex.q)} disabled={busy} className="max-w-full rounded-2xl border border-blue-300 px-3 py-1 text-left text-sm text-blue-700 hover:bg-blue-50 disabled:opacity-50 dark:border-blue-700 dark:text-blue-300 dark:hover:bg-blue-950">
                   {ex.q}
-                </button>
+                </button></Hint>
                 <p className="px-1 text-xs text-neutral-500">{ex.path}</p>
               </li>
             ))}
@@ -253,13 +254,13 @@ export default function ChatPage() {
           disabled={busy}
           className="min-w-0 flex-1 rounded border border-neutral-300 bg-white px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
         />
-        <button type="submit" disabled={busy || !question.trim()} className="rounded bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+        <Hint k={busy ? "common.busy" : !question.trim() ? "chat.askEmpty" : "chat.ask"} disabled={busy || !question.trim()}><button type="submit" disabled={busy || !question.trim()} className="rounded bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
           Ask
-        </button>
+        </button></Hint>
         {turns.length > 0 && (
-          <button type="button" onClick={() => setShowExamples((v) => !v)} className="self-center text-sm underline">
+          <Hint k="chat.examples"><button type="button" onClick={() => setShowExamples((v) => !v)} className="self-center text-sm underline">
             Examples
-          </button>
+          </button></Hint>
         )}
       </form>
     </div>

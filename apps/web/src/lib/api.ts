@@ -1,16 +1,27 @@
-// The only door to the API: Bearer token from localStorage, every payload parsed with Zod.
+// The only door to the API: Bearer token (Cognito: in memory; dev persona: localStorage), every payload parsed with Zod.
 import { z } from "zod";
 import { STREAM_CLOSED, errorSentence } from "./present";
-import { Answer, Checkpoint, CloseOutcome, Config, Document, Principal, TokenResponse, TurnEvent } from "./schemas";
+import { Answer, Checkpoint, CloseOutcome, Config, Document, PeriodMenu, Principal, TokenResponse, TurnEvent } from "./schemas";
 import { sseFramer } from "./sse";
 
 export const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 export const AUTH_MODE = import.meta.env.VITE_AUTH_MODE === "cognito" ? "cognito" : "local";
 const TOKEN_KEY = "hr_token";
 
-export const getToken = () => (typeof window === "undefined" ? null : localStorage.getItem(TOKEN_KEY));
-export const setToken = (t: string) => localStorage.setItem(TOKEN_KEY, t);
-export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
+// In production: the Cognito access token stays in memory and a refresh token (or a cookie session) renews it.
+// In this demo: the Cognito token is in memory only, so a reload signs in again; the local dev-persona token stays in
+// localStorage so the persona switcher survives reloads, because it is a throwaway 8-hour dev token, not a credential.
+let memoryToken: string | null = null;
+export const getToken = () =>
+  AUTH_MODE === "cognito" ? memoryToken : typeof window === "undefined" ? null : localStorage.getItem(TOKEN_KEY);
+export const setToken = (t: string) => {
+  if (AUTH_MODE === "cognito") memoryToken = t;
+  else localStorage.setItem(TOKEN_KEY, t);
+};
+export const clearToken = () => {
+  memoryToken = null;
+  localStorage.removeItem(TOKEN_KEY);
+};
 
 export class ApiError extends Error {
   constructor(message: string, public status?: number) {
@@ -137,6 +148,8 @@ export async function approve(
 const postClose = async (path: string, body: unknown, what: string) =>
   parse(CloseOutcome, await (await request(path, { method: "POST", body: JSON.stringify(body) })).json(), what);
 
+/** The months an entity can be closed for. null on any failure (an older API has no such route): the form then takes typed text. */
+export const getPeriods = () => getJson(PeriodMenu, "/close/periods", "GET /close/periods").catch(() => null);
 export const startClose = (entity: string, period: string) => postClose("/close", { entity, period }, "POST /close");
 export const getClose = (threadId: string) => getJson(CloseOutcome, `/close/${encodeURIComponent(threadId)}`, "GET /close");
 // The approver is the token's principal: the body has no field to name one.

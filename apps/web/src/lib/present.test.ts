@@ -44,3 +44,12 @@ test("the headline follows Answer.reason and falls back to abstained when it is 
   assert.equal(answerOutcome("some_future_reason", true).badge, "No answer");
 });
 
+
+test("a refused close decision shows plain words, not the body", () => {
+  const body = (code: string) => JSON.stringify({ detail: { code, message: "raw server message" } });
+  assert.match(errorSentence(403, body("preparer_cannot_decide")), /prepared this close/);
+  assert.match(errorSentence(403, body("not_permitted_to_decide")), /role is not permitted/);
+  assert.match(errorSentence(422, body("invalid_decision")), /did not accept/);
+  assert.equal(errorSentence(422, body("brand_new_code")), "raw server message");
+  assert.ok(!errorSentence(403, body("preparer_cannot_decide")).includes("{"));
+});

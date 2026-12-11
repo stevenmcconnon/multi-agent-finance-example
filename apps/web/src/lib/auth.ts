@@ -1,8 +1,12 @@
 // Cognito authorization code + PKCE, hand-rolled on Web Crypto. Never the implicit flow (docs/CONTRACTS.md).
 // In production: the same flow, with the hosted UI on a custom domain and token refresh.
-// In this demo: the id token is kept in localStorage for its lifetime and sign-out only drops it locally, because the
-// demo runs one browser against one API and a refresh-token dance adds nothing to what it proves.
-import { CognitoTokens } from "./schemas";
+// The API credential is the ACCESS token (the ID token only authenticates this client session and is discarded).
+// In this demo: the access token lives in memory for its lifetime (see api.ts), so a reload signs in again, and
+// sign-out only drops it locally, because the demo runs one browser against one API and a refresh-token dance adds
+// nothing to what it proves.
+import { z } from "zod";
+
+const CognitoTokens = z.object({ access_token: z.string() });
 
 const DOMAIN = import.meta.env.VITE_COGNITO_DOMAIN ?? "";
 const CLIENT_ID = import.meta.env.VITE_COGNITO_CLIENT_ID ?? "";
@@ -23,7 +27,7 @@ export async function startLogin(): Promise<void> {
   const q = new URLSearchParams({
     client_id: CLIENT_ID,
     response_type: "code",
-    scope: "openid email profile",
+    scope: "openid email profile api/access",
     redirect_uri: redirectUri(),
     state,
     code_challenge: challenge,
@@ -32,7 +36,7 @@ export async function startLogin(): Promise<void> {
   window.location.assign(`${DOMAIN}/oauth2/authorize?${q}`);
 }
 
-/** Exchanges the callback's `code` at /oauth2/token and returns the id token. Throws a plain Error on any mismatch. */
+/** Exchanges the callback's `code` at /oauth2/token and returns the access token. Throws a plain Error on any mismatch. */
 export async function finishLogin(search: URLSearchParams): Promise<string> {
   const oauthError = search.get("error");
   if (oauthError) throw new Error(`${oauthError}: ${search.get("error_description") ?? ""}`);
@@ -55,6 +59,6 @@ export async function finishLogin(search: URLSearchParams): Promise<string> {
   });
   if (!res.ok) throw new Error(`Token exchange failed: ${res.status} ${await res.text().catch(() => "")}`);
   const parsed = CognitoTokens.safeParse(await res.json());
-  if (!parsed.success) throw new Error("Token exchange response did not match contract (no id_token)");
-  return parsed.data.id_token;
+  if (!parsed.success) throw new Error("Token exchange response did not match contract (no access_token)");
+  return parsed.data.access_token;
 }

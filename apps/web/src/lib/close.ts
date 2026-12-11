@@ -36,6 +36,9 @@ export const isDecided = (id: string, marks: Marks, notes: Notes) =>
 
 export const readyToSubmit = (ids: string[], marks: Marks, notes: Notes) => ids.length > 0 && ids.every((id) => isDecided(id, marks, notes));
 
+/** A clean month reaches the approver with no entries: confirming that is the whole decision, and it can be submitted at once. */
+export const canSubmit = (ids: string[], marks: Marks, notes: Notes) => ids.length === 0 || readyToSubmit(ids, marks, notes);
+
 export const approveRemaining = (ids: string[], marks: Marks, notes: Notes): Marks => {
   const next = { ...marks };
   for (const id of ids) if (!isDecided(id, marks, notes)) next[id] = "approve";
@@ -48,7 +51,7 @@ export function buildDecision(ids: string[], marks: Marks, notes: Notes) {
   return { approved, rejected };
 }
 
-/** Shown before the click; the server refuses it too (the ledger's separation of duties). */
+/** Shown before the click; the server refuses it too: close/service.py before the graph resumes, then the ledger. */
 export const separationBlock = (userId: string | undefined, preparedBy: string) =>
   userId && userId === preparedBy ? `${userId} prepared these entries, so someone else must approve them (separation of duties).` : null;
 
@@ -159,6 +162,9 @@ const REFUSALS: Record<string, [string, string]> = {
   ],
   not_in_package: ["it was not in the package that was reviewed", "This entry was not in the package that was reviewed, so it was not posted."],
   not_found: ["the ledger has no such entry", "The ledger has no record of this entry."],
+  not_permitted_to_decide: ["your role may not decide on a close", "Your role is not permitted to decide on a close. Switch to an approver."],
+  preparer_cannot_decide: ["the preparer cannot decide on their own close", "You prepared this close, so you cannot approve or confirm it. A different approver must decide."],
+  invalid_decision: ["the decision was not valid", "The server did not accept that decision. Reload the close and review the entries again."],
 };
 const refusalOf = (reason: string) => Object.entries(REFUSALS).find(([code]) => reason.includes(code));
 /** A refusal code from the ledger or a tool, in plain words; any other reason is shown as it is. */
@@ -272,4 +278,11 @@ export function resultBanner(r: CloseReport): { tone: Tone; title: string; next:
     left && `${plural(left, "entry", "entries")} not approved`,
   ].filter(Boolean).join("; ");
   return { tone: "amber", title: `Still open — ${why || refusalText(r.reason)}`, next: "Resolve those entries in the ledger, then run the close again. Entries that posted stay posted." };
+}
+
+/** The chip on an entry of a finished close: posted, refused by the ledger, or never approved. */
+export function postedState(report: CloseReport | undefined, id: string): { label: string; tone: Tone } {
+  const p = report?.posted.find((x) => x.id === id);
+  if (p) return p.ok ? { label: "Posted", tone: "green" } : { label: "Refused", tone: "red" };
+  return { label: "Not posted: still a draft", tone: "amber" };
 }

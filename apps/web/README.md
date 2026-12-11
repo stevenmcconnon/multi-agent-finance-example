@@ -48,3 +48,19 @@ an API that predates them.
 
 Session rules: a 401 clears the token and returns to sign-in with a notice; switching persona in the header starts a
 new thread (a thread belongs to the person who opened it) and reloads the Documents and Replay pages.
+
+Close screen behaviours: the "Already posted" section (`posted_earlier`) shows on the final result as well as on the
+approval package; quick persona switches ignore stale responses (`src/lib/latestOnly.ts`, used by
+`src/lib/useCloseReview.ts`), so only the latest load updates the page; a package with no entries shows "Confirm close
+with no entries"; and the refusal codes `not_permitted_to_decide`, `preparer_cannot_decide` and `invalid_decision` are
+shown in plain words (`REFUSALS` in `src/lib/close.ts`).
+
+Choosing a month and the hints: the close form's entity and period are dropdowns fed by `GET /close/periods`
+(`src/lib/useStartChoice.ts`, `src/lib/periods.ts`, `src/components/close/CloseStartForm.tsx`), with a "Generate another
+month..." option limited to the range the route reports; if the route is missing, the form falls back to two text
+inputs. A generated month shows a "Synthetic books" chip. Every control and term has a plain-words hint (an
+`<Hint>` in `src/components/Hint.tsx`) on hover, keyboard focus and tap, tied to its control with `aria-describedby`;
+a disabled control's hint says why it is disabled. All the wording lives in one typed map, `src/lib/hints.ts`, and
+`src/lib/hints.test.ts` keeps each hint under 140 characters and every key in use. Not tested: with a screen reader, on
+a real touch device, in Safari or Firefox, or in dark mode. The hints add keyboard tab stops on terms and disabled
+controls.

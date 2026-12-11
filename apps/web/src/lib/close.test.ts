@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decisionCounts, decisionLine, entryState, explanationLines, findingAmount, longDate, nextUndecided, outcomeWords, periodLabel, plural, resultBanner, statusPill, summaryCounts, earlierNotes, entryHeading, explanationNotes, refusalText, releaseLine, accountLabel, accountSource, allOpened, attentionSource, balanceText, approveRemaining, buildDecision, entrySource, evidenceRows, isDecided, readyToSubmit, separationBlock, touchedAccounts, triage, viewOf } from "./close.ts";
+import { postedState, decisionCounts, decisionLine, entryState, explanationLines, findingAmount, longDate, nextUndecided, outcomeWords, periodLabel, plural, resultBanner, statusPill, summaryCounts, earlierNotes, entryHeading, explanationNotes, refusalText, releaseLine, accountLabel, accountSource, allOpened, attentionSource, balanceText, approveRemaining, buildDecision, entrySource, evidenceRows, isDecided, readyToSubmit, separationBlock, touchedAccounts, triage, viewOf } from "./close.ts";
 import { lineTotals } from "./money.ts";
 import { CloseEntry, CloseOutcome, CloseReport, Commentary, type CloseFinding } from "./schemas.ts";
 
@@ -247,4 +247,28 @@ test("the result banner says what happened and what to do", () => {
   assert.equal(b.tone, "amber");
   const rejected = CloseReport.parse({ ...base, status: "open", posted: [{ id: "a", ok: true }] });
   assert.equal(resultBanner(rejected).title, "Still open — 2 entries not approved");
+});
+
+test("postedState reads the ledger's answer for an entry of a finished close", () => {
+  const report = CloseReport.parse({ status: "closed", entity: "acme-us", period: "2026-11", entries: [], posted: [{ id: "a", ok: true }, { id: "b", ok: false, error: "x" }], findings: [], commentary: [], carried_forward: [], trial_balance_sums_to_zero: true });
+  assert.equal(postedState(report, "a").label, "Posted");
+  assert.equal(postedState(report, "b").label, "Refused");
+  assert.equal(postedState(report, "c").label, "Not posted: still a draft");
+  assert.equal(postedState(undefined, "a").tone, "amber");
+});
+
+test("an empty package can be confirmed at once; a non-empty one still needs every entry decided", async () => {
+  const { canSubmit } = await import("./close.ts");
+  assert.equal(canSubmit([], {}, {}), true);
+  assert.deepEqual(buildDecision([], {}, {}), { approved: [], rejected: {} });
+  assert.equal(canSubmit(["a"], {}, {}), false);
+  assert.equal(canSubmit(["a"], { a: "approve" }, {}), true);
+  assert.equal(readyToSubmit([], {}, {}), false);
+});
+
+test("the decision refusal codes read in plain words", () => {
+  for (const code of ["not_permitted_to_decide", "preparer_cannot_decide", "invalid_decision"]) {
+    assert.notEqual(refusalText(code), code);
+    assert.doesNotMatch(refusalText(code), /_/);
+  }
 });
