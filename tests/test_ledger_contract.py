@@ -50,6 +50,28 @@ async def test_draft_is_idempotent_and_a_changed_replay_conflicts(ledger):
     assert await refusal(ledger.draft(ALICE, "agent:preparer", other)) == "id_conflict"
 
 
+@pytest.mark.parametrize("change", [{"source": "year_end_closing:2026-12"}, {"memo": "a different memo"}])
+async def test_a_replay_with_a_different_source_or_memo_conflicts(ledger, change):
+    """`source` decides whether an entry counts as a year-end closing entry, so it is part of the entry's identity;
+    a memo is what the controller reads, so a silent rewrite of it is a conflict too."""
+    entity = f"ent-{uuid.uuid4().hex[:8]}"
+    shaped = [JournalLine(account="6900", credit_cents=3_500), JournalLine(account="3100", debit_cents=3_500)]
+    e = entry(entity, shaped).model_copy(update={"source": "adjustment:1"})  # a shape the closing source accepts
+    stored = await ledger.draft(ALICE, "agent:preparer", e)
+    assert await refusal(ledger.draft(ALICE, "agent:preparer", e.model_copy(update=change))) == "id_conflict"
+    assert (await ledger.draft(ALICE, "agent:preparer", e)) == stored  # the honest replay still returns it
+
+
+async def test_a_closing_source_replayed_as_an_ordinary_entry_conflicts_too(ledger):
+    entity = f"ent-{uuid.uuid4().hex[:8]}"
+    closing = entry(
+        entity, [JournalLine(account="6900", credit_cents=3_500), JournalLine(account="3100", debit_cents=3_500)]
+    ).model_copy(update={"period": "2026-12", "source": "year_end_closing:2026-12"})
+    await ledger.draft(ALICE, "agent:preparer", closing)
+    ordinary = closing.model_copy(update={"source": "adjustment:1"})
+    assert await refusal(ledger.draft(ALICE, "agent:preparer", ordinary)) == "id_conflict"
+
+
 async def test_another_tenant_cannot_see_or_post_an_entry(ledger):
     e = entry(f"ent-{uuid.uuid4().hex[:8]}")
     await ledger.draft(ALICE, "agent:preparer", e)

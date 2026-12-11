@@ -7,9 +7,9 @@ Two adapters behind one port, chosen by HR_LEDGER_URL:
                 (harness/delegation.py); the service verifies the token and enforces the rules itself
 
 Both enforce the same rules, and tests/test_ledger_contract.py runs one set of cases against each:
-an entry's id is its idempotency key (the same id and lines is the same entry; the same id with different
-lines is a conflict), the tenant is the caller's org and nothing else, and the person who prepared an entry
-cannot post it (separation of duties).
+an entry's id is its idempotency key (the same id with the same entity, period, source, memo and lines is the same
+entry; the same id with any of them different is a conflict), the tenant is the caller's org and nothing else, and
+the person who prepared an entry cannot post it (separation of duties).
 
 In production: the accounting system's journal API, or a service like services/ledger-go on Postgres.
 In this demo: MemoryLedger unless HR_LEDGER_URL is set, because the close must run with the stack down.
@@ -51,7 +51,8 @@ class Ledger(Protocol):
 
 
 def _same(a: JournalEntry, b: JournalEntry) -> bool:
-    return (a.entity, a.period, a.lines) == (b.entity, b.period, b.lines)
+    # `source` decides whether an entry counts as a year-end closing entry, so a replay may not change it.
+    return (a.entity, a.period, a.source, a.memo, a.lines) == (b.entity, b.period, b.source, b.memo, b.lines)
 
 
 def _closing_shape(entry: JournalEntry) -> None:
@@ -93,7 +94,7 @@ class MemoryLedger:
         key = (principal.org_slug, entry.id)
         if (stored := self._entries.get(key)) is not None:
             if not _same(stored, entry):
-                raise LedgerError("id_conflict", f"{entry.id} already exists with different lines")
+                raise LedgerError("id_conflict", f"{entry.id} already exists with different content")
             return stored
         self._check_open(principal.org_slug, entry.entity, entry.period)
         stored = entry.model_copy(
@@ -132,15 +133,18 @@ class MemoryLedger:
         if drafts:
             raise LedgerError("open_drafts", ", ".join(drafts))
         if int(period[5:7]) == self._fiscal_year_end_month and (
-            open_ := self._accounts_not_last_closed_by_closing_entry(principal, entity, period)
+            open_ := self.accounts_not_latest_touched_by_shaped_closing_entry(principal, entity, period)
         ):
             raise LedgerError(
                 "year_end_closing_required", "income and expense accounts not closed: " + ", ".join(open_)
             )
         self._closed.add((principal.org_slug, entity, period))
 
-    def _accounts_not_last_closed_by_closing_entry(self, principal: Principal, entity: str, period: str) -> list[str]:
-        """Income and expense accounts the year's posted entries touched whose latest posting is not a closing entry.
+    def accounts_not_latest_touched_by_shaped_closing_entry(
+        self, principal: Principal, entity: str, period: str
+    ) -> list[str]:
+        """Income and expense accounts the year's posted entries touched whose latest posting is not an entry with the
+        closing source. "Closed" here means only "latest touched by a shaped closing-source entry", never "proven zero".
         A closing entry is shaped when drafted (`_closing_shape`), so its source prefix alone no longer decides.
 
         In production: each account's balance from the accounting system's trial balance, opening balances included;

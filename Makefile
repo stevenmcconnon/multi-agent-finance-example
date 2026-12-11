@@ -6,7 +6,7 @@ API_URL := http://localhost:$(or $(API_PORT),8000)
 UV      := uv run --extra dev
 
 .PHONY: up up-bedrock down logs migrate seed ingest ingest-rebuild ingest-latest warm test lint web tf-validate tf-plan tf-destroy \
-        close-demo recon ledger test-go test-rust test-all policies eval-gate eval-baseline mcp-lock replay cohort-report events-demo studio
+        close-demo recon ledger test-ledger-months test-go test-rust test-all policies eval-gate eval-baseline mcp-lock replay cohort-report events-demo studio
 
 up:
 	docker compose up -d --build
@@ -72,6 +72,11 @@ policies:         ## the four finance policies, embedded into Postgres for HR_PO
 
 ledger:           ## run the Go ledger service on :8090; HR_LEDGER_URL=http://localhost:8090 then uses it
 	cd services/ledger-go && go run .
+
+test-ledger-months: ## build and start the Go ledger on :8090, close the demo months through it, stop it (needs Go and port 8090 free)
+	cd services/ledger-go && go build -o /tmp/ledger-months .
+	@/tmp/ledger-months & pid=$$!; trap 'kill $$pid' EXIT; sleep 1; \
+	LEDGER_TEST_URL=http://localhost:8090 $(UV) pytest -q tests/test_ledger_contract.py tests/test_close_months_go_ledger.py
 
 test-go:
 	cd services/ledger-go && go vet ./... && go test -race ./...

@@ -163,7 +163,8 @@ func (s *Store) Draft(org, sub, actor string, e Entry) (stored Entry, created bo
 	key := entryKey{org, e.ID}
 	// The id is checked before the period so a retry after the close still gets its stored entry.
 	if old, ok := s.entries[key]; ok {
-		if old.Entity != e.Entity || old.Period != e.Period || !slices.Equal(old.Lines, e.Lines) {
+		if old.Entity != e.Entity || old.Period != e.Period || old.Source != e.Source || old.Memo != e.Memo ||
+			!slices.Equal(old.Lines, e.Lines) {
 			return Entry{}, false, &ruleError{"id_conflict", "entry " + e.ID + " already exists with different content"}
 		}
 		return old, false, nil
@@ -218,8 +219,9 @@ func (s *Store) List(org, entity, period string) []Entry {
 	return out
 }
 
-// accountsNotLastClosedByClosingEntry returns the revenue and expense accounts the year's posted entries touched
-// whose latest posting is not a closing entry, sorted. A closing entry is shaped when drafted (closingShape), so its
+// accountsNotLatestTouchedByShapedClosingEntry returns the revenue and expense accounts the year's posted entries
+// touched whose latest posting is not an entry with the closing source, sorted. "Closed" here means only "latest
+// touched by a shaped closing-source entry", never "proven zero". A closing entry is shaped when drafted (closingShape), so its
 // source prefix alone no longer decides. Caller holds the lock.
 //
 // In production: the balance of each account from the accounting system's trial balance, opening balances included;
@@ -230,7 +232,7 @@ func (s *Store) List(org, entity, period string) []Entry {
 // posts the right amount to retained earnings; a year with no posted income or expense activity passes (the Python
 // close tool still checks it), and an account whose postings net to zero but whose closing entry omits it is refused
 // until a closing entry names it.
-func (s *Store) accountsNotLastClosedByClosingEntry(org, entity, period string) []string {
+func (s *Store) accountsNotLatestTouchedByShapedClosingEntry(org, entity, period string) []string {
 	last := map[string]int{} // account -> post sequence of the latest posted entry touching it
 	closedAt := map[string]int{}
 	for key, e := range s.entries {
@@ -277,7 +279,7 @@ func (s *Store) Close(org, entity, period string) error {
 		return &ruleError{"open_drafts", "draft entries: " + strings.Join(drafts, ", ")}
 	}
 	if period[5:] == fmt.Sprintf("%02d", s.fiscalYearEndMonth) {
-		if open := s.accountsNotLastClosedByClosingEntry(org, entity, period); len(open) > 0 {
+		if open := s.accountsNotLatestTouchedByShapedClosingEntry(org, entity, period); len(open) > 0 {
 			return &ruleError{"year_end_closing_required", "income and expense accounts not closed: " + strings.Join(open, ", ")}
 		}
 	}

@@ -208,3 +208,31 @@ func TestAClosingEntryMayTouchOnlyIncomeStatementAndRetainedEarnings(t *testing.
 		t.Fatal(err)
 	}
 }
+
+func TestAReplayWithADifferentSourceOrMemoIsAnIDConflict(t *testing.T) {
+	s := NewStore(12)
+	e := yearEntry("je_x", "2026-12", "adjustment:1", Line{Account: "6900", CreditCents: 5}, Line{Account: "3100", DebitCents: 5})
+	if _, _, err := s.Draft("acme", "alice", "agent:preparer", e); err != nil {
+		t.Fatal(err)
+	}
+	for name, edit := range map[string]func(*Entry){
+		"source": func(e *Entry) { e.Source = "year_end_closing:2026-12" },
+		"memo":   func(e *Entry) { e.Memo = "a different memo" },
+	} {
+		replay := e
+		edit(&replay)
+		_, _, err := s.Draft("acme", "alice", "agent:preparer", replay)
+		if code := func() string {
+			var r *ruleError
+			if errors.As(err, &r) {
+				return r.Code
+			}
+			return ""
+		}(); code != "id_conflict" {
+			t.Fatalf("%s: want id_conflict, got %v", name, err)
+		}
+	}
+	if _, created, err := s.Draft("acme", "alice", "agent:preparer", e); err != nil || created {
+		t.Fatalf("an identical replay must return the stored entry: created=%v err=%v", created, err)
+	}
+}
