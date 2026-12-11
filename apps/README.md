@@ -6,7 +6,7 @@ The L7 Experience layer: user-facing clients. There is one, the web app.
 
 | Path | What it owns |
 |---|---|
-| `web/` | React + Vite single-page app: sign-in, explanatory agent trace, guardrail status, documents, replay, approvals, and the month-end close approval screen (`/close`). See [`web/README.md`](web/README.md). |
+| `web/` | React + Vite single-page app called Ledger Desk: sign-in, Home, Ask (answers with sources; the agent trace in an Engineering-view drawer), documents, replay, approvals, and the month-end close approval screen (`/close`). See [`web/README.md`](web/README.md). |
 
 ## How it is used
 
@@ -20,7 +20,7 @@ The L7 Experience layer: user-facing clients. There is one, the web app.
 ## Production vs this demo
 
 In production: one person, one Cognito sign-in, and the build served from S3 behind CloudFront.
-In this demo: a persona switcher (alice, bob, carol) in local mode and an nginx image, because the point is to show different permissions side by side. The Cognito sign-in is built and has not been run against a live user pool.
+In this demo: a one-click persona switcher (alice, bob, carol) in the header and on Home in local mode, and an nginx image, because the point is to show different permissions side by side. The Cognito sign-in is built and has not been run against a live user pool.
 
 ## Read next
 

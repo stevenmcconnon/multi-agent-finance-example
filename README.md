@@ -61,11 +61,11 @@ AI agent cannot execute a write by itself.
 
 | Step | Try this | What it demonstrates |
 |---|---|---|
-| 1 | Sign in as **alice** and ask about Apple’s supply-chain risks | A grounded answer with source citations and a visible agent timeline |
-| 2 | Re-ask the same question as **bob** | The system abstains when the user cannot access relevant documents |
+| 1 | Sign in as **alice** (you land on Home) and ask about Apple’s supply-chain risks | A grounded answer with source citations; turn on **Engineering view** and **View trace** for the agent timeline |
+| 2 | Re-ask the same question as **bob** (Engineering view) | The system abstains when the user cannot access relevant documents |
 | 3 | Ask for Apple revenue | A number is retrieved from structured filing data rather than generated from model memory |
 | 4 | Sign in as **carol** and create a review ticket | The run pauses until a human approves or denies the action |
-| 5 | Open **Replay** and **Documents** | Every step is checkpointed, and document visibility is enforced on the server |
+| 5 | Open **Documents**, and the replay page from a trace (Engineering view) | Every step is checkpointed, and document visibility is enforced on the server |
 
 See [the complete demo script](docs/DEMO.md) for the prompts, screenshots, and narration.
 
@@ -118,7 +118,7 @@ uv run python -m finance_agents.close run --period 2026-12   # another month; De
 | Open Authorization (OAuth) 2.1 tool server, agent-to-agent endpoint, LangChain adapter | `mcp_server/http.py`, `a2a/`, `harness/langchain_tools.py` |
 | Scenario months with answer keys, adversarial and permission cases, and a regression gate | `evals/close/`, `evals/gate.py`, `make eval-gate` |
 | Five committed demo months (August to December 2026, one entity) and synthetic months from 2025-01 to 2027-12 made on demand from a fixed seed, so the same month always gives the same books | `close/demo_months.py`, `close/generated_months.py`, `close/demo_data.py` |
-| Controller's approval screen: entity and month dropdowns, plain-words hints on every control | `apps/web/src/pages/ClosePage.tsx`, `apps/web/src/components/close/`, `apps/web/src/lib/hints.ts` |
+| Controller's approval screen (Ledger Desk): month rail, close document, next-step rail, Engineering view drawer, plain-words hints on every control | `apps/web/src/pages/ClosePage.tsx`, `apps/web/src/components/close/`, `apps/web/src/lib/hints.ts` |
 | Tracing, close metrics, model usage per organization | `services/finance_agents/observability/` |
 | Pinned tool contracts, model routing table | `mcp_server/lock.py`, `gateway/routes.py` |
 | Anomaly ranking model, callable as a tool (attention scores only: never an amount, an entry or a status) | `services/finance_agents/close/anomaly/` |
@@ -189,7 +189,7 @@ adapter choices, read the [architecture guide](docs/ARCHITECTURE.md).
 
 | Path | What it contains |
 |---|---|
-| [`apps/web/`](apps/web/) | React user interface: sign-in personas, chat, approval cards, documents, and replay |
+| [`apps/web/`](apps/web/) | React user interface (Ledger Desk): sign-in personas, Home, Ask, the close screen, approval cards, documents, and replay |
 | [`services/finance_agents/filing_assistant/`](services/finance_agents/filing_assistant/) | Supervisor graph, agent roles, state, checkpoints, and approval interrupts |
 | [`services/finance_agents/harness/`](services/finance_agents/harness/) | Identity, tool registry, guarded tool runner, budgets, retries, and idempotency |
 | [`services/finance_agents/guardrails/`](services/finance_agents/guardrails/) | Input/output checks, personal-data redaction, per-user rate limiting, and Bedrock Guardrails |

@@ -178,11 +178,15 @@ what* or *what runs*.
 server-sent events (SSE). A chat stream begins with the input `guardrail` event and emits the output
 `guardrail` event immediately before `answer`; `/threads/{id}/replay`
 and `/documents` (which reuses the ACL predicate). `apps/web` is a Vite + React + TypeScript SPA with React Router,
-Tailwind and Zod validation of every payload: sign-in, chat with the event timeline and the approval card,
-replay, and the documents page that proves item-level permissions by listing what the signed-in identity may
-read. In local mode a persona switcher in the header (which starts a new thread, because a thread belongs to the
-principal who opened it) and "Re-ask as <persona>" chips run the same question
-as another seeded user in a second column; that is the demo's mechanism for showing permissions.
+Tailwind and Zod validation of every payload. The app is called Ledger Desk: a shell with Home, Close, Ask and
+Documents, a Home page after sign-in, the Ask page (a conversation with source chips and a Sources panel, the approval
+card, and the event timeline in a side drawer), the three-pane close screen ([CLOSE.md](CLOSE.md) section 12), replay,
+and the documents page that proves item-level permissions by listing what the signed-in identity may
+read. An "Engineering view" switch, off by default, adds traces, policy decisions, model names and run details; they
+open in drawers, never inline. In local mode a one-click person switcher in the header (which starts a new
+conversation on the Ask page, because a thread belongs to the principal who opened it) and, in the Engineering view,
+"Re-ask as <persona>" run the same question as another seeded user in a second column; that is the demo's mechanism
+for showing permissions.
 
     In production: one person, one Cognito sign-in; no persona switch.
     In this demo: switch among alice, bob and carol via `/auth/dev-token`, because the point is the same

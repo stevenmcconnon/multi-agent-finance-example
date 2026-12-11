@@ -28,7 +28,7 @@ precedes `answer` for output.
   `{"detail": "invalid token"}` with `WWW-Authenticate: Bearer`, the reason going only to the server log (`tests/test_api.py`).
 - Every request body is capped at 64 KiB (413 `request body too large`, by `Content-Length` and by a running count for a
   chunked body, `limits.py` `BodyLimitMiddleware`); route identifiers, notes and decision lists have the bounds in `limits.py`.
-- `/config` names the model backend and models with no secrets, so the web app can show "Models: offline stub" (`test_config_names_the_offline_stub_without_auth`).
+- `/config` names the model backend and models with no secrets, so the web app can show "models: offline stub" (in the Engineering view) (`test_config_names_the_offline_stub_without_auth`).
 - `/documents` reuses the retrieval predicate (`sql.SCOPE_PREDICATE`, which includes `ACL_PREDICATE`): `test_documents_route_reuses_the_predicate` in `tests/test_architecture.py`.
 - `/auth/dev-token` answers 404 unless `HR_JWT_MODE=local`, and 400 for an unknown dev user.
 - Asking on, approving or replaying a thread you do not own is a 403: `test_approve_on_a_foreign_thread_is_403` in `tests/test_api.py`.

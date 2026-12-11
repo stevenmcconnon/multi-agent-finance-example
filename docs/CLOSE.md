@@ -138,7 +138,7 @@ entity and month pairs; the three demo entities are served); about one month in 
 nothing planted. The 24 are a fixed sample, not every month.
 
 The package and the final report carry `books_source` (`kind` `demo` or `generated`, the seed, a note). The web screen
-shows "Synthetic books" for a generated month, and the command line prints the note.
+shows "Generated books" for a generated month, and the command line prints the note.
 Decision record: [adr/0019](adr/0019-demo-books-are-committed-months-plus-seeded-synthetic-months.md).
 
 ## 2. The checks: `close/checks.py`
@@ -483,38 +483,66 @@ registry, because one developer and no cloud run exist here.
 
 ## 12. The controller's screen: `apps/web/src/pages/ClosePage.tsx`
 
-The approval step has a screen at `/close` in the web app. `ClosePage.tsx` (268 lines) composes the page; the pieces are
-in `apps/web/src/components/close/` (`CloseStartForm`, `SummaryStrip`, `CloseEntryCard`, `FindingCard`,
-`ExplanationCard`, `JournalTable`, `BalanceTable`, `PostedEarlier`, `DecisionBar`, `SourcePanel`, `CloseResult`, and
-smaller ones) and the data and focus logic is in the hooks `src/lib/useCloseReview.ts`, `src/lib/useFocusRequest.ts`
-and `src/lib/useStartChoice.ts`. The request state machine is `src/lib/closeFlow.ts` (no API calls, no rendering), and
-the decision rules are pure functions in `src/lib/closeDecision.ts`. It calls four routes in `api/routes/close.py`:
-`GET /close/periods` lists the months
-that can be chosen, `POST /close` starts a close, `GET /close/{thread_id}` reads it, and
-`POST /close/{thread_id}/decide` posts the decision. The
-approver is always the principal in the bearer token; the body has no field to name one and refuses extra
-fields. Another organization's thread answers 404 with the same body as an unknown thread. A refused decision
-(section 4) answers 403 or 422 with `{"detail": {"code", "message"}}` and leaves the close waiting.
+The approval step has a screen at `/close` in the web app (the app is called Ledger Desk; its header carries Home,
+Close, Ask and Documents, `components/AppShell.tsx`). `ClosePage.tsx` (355 lines) holds the page's state and lays out a
+three-pane workspace; the pieces are in `apps/web/src/components/close/`:
+
+| Pane | Piece | What it shows |
+|---|---|---|
+| Left | `PeriodRail.tsx` | The entity and its months, each with a state badge (Not started, Awaiting approval, Open, Closed, Blocked, Failed), who prepared and decided it, its one-line note, and "Generate another month...". |
+| Centre | `CloseHeader.tsx`, `CloseNotices.tsx`, `CloseStartForm.tsx`, `CloseEntryCard.tsx`, `FindingCard.tsx`, `ExplanationCard.tsx`, `JournalTable.tsx`, `BalanceTable.tsx`, `PostedEarlier.tsx`, `ReviewExtras.tsx`, `EntriesOverview.tsx`, `CloseResult.tsx`, `SourcePanel.tsx` | The close as one document: title line, then Blocks the close, Entries to approve (each a card with Approve and Reject on it), Needs a person, Variance explanations, Timing with no entry; after the decision, the result. |
+| Right | `GateRail.tsx` | Four status tiles, the "Next step" sentence, decision progress, "Submit decision", "Approve all remaining", "Run the close again" and the keyboard help. On a narrow screen the rail becomes a bar fixed to the bottom. |
+
+`SummaryStrip`, `DecisionBar` and `RunDetails` no longer exist; their jobs moved to the tiles and the title line, the
+rail, and the engineering drawer below. The data and focus logic is in the hooks `src/lib/useCloseReview.ts`,
+`src/lib/useFocusRequest.ts` and `src/lib/useStartChoice.ts`. The request state machine is `src/lib/closeFlow.ts` (no
+API calls, no rendering), and the decision rules are pure functions in `src/lib/closeDecision.ts`; the rail's sentence,
+tiles and the state badges are `src/lib/closeGate.ts`. The page calls four routes in `api/routes/close.py`:
+`GET /close/periods` lists the entities and months that can be chosen, with where each stands (`state`, `thread_id`,
+`prepared_by`, `decided_by`; contract in [CONTRACTS.md](CONTRACTS.md)), `POST /close` starts a close,
+`GET /close/{thread_id}` reads it, and `POST /close/{thread_id}/decide` posts the decision. The approver is always the
+principal in the bearer token; the body has no field to name one and refuses extra fields. Another organization's thread
+answers 404 with the same body as an unknown thread. A refused decision (section 4) answers 403 or 422 with
+`{"detail": {"code", "message"}}` and leaves the close waiting.
+
+**How a month opens.** The home page's cards and any link of the form `/close?entity=acme-us&period=2026-11` go through
+one function, `openMonth`: when the month list says the month already has a close, that close opens by its thread
+(`?thread=` in the address); when it has none, the close starts. The same function runs when a month is clicked in the
+rail. The link is read once, after the month list has loaded, so a reload does not start a second close. The three
+entities (`acme-us`, `acme-retail`, `acme-labs`) are in the rail's entity list; in local mode with the offline stand-in model the API
+seeds closes at start-up ("Where a month stands, and the seeded history"), so most months open on a close that already exists.
 
 The page is built so a controller can decide quickly without being able to decide carelessly:
 
-- **The answer first.** A summary strip (`components/close/SummaryStrip.tsx`) gives the period, the status in plain
-  words and four counts; each count jumps to its section. A blocker count above zero goes first, in red.
-- **Triage, not a flat list.** Blocks the close, entries to approve, needs a person, timing with no entry, then
-  explanations, each with a count. A finding the guardrail flagged carries a badge.
-- **One decision bar, always in reach.** `components/close/DecisionBar.tsx` stays at the bottom of the screen with
-  progress ("2 of 3 decided"), "Approve all remaining" and "Submit decision". After each approve or reject,
-  focus moves to the next undecided entry, then to the submit button. A package with no entries (a clean month) shows
-  one button, "Confirm close with no entries", which sends an empty decision.
+- **Where each month stands.** The rail's badges come from `state` in `GET /close/periods` (`periodBadge` in
+  `src/lib/closeGate.ts`); an absent state shows no badge. On a narrow container the rail is two pickers (entity and
+  month) at the top, the month list carrying the same words.
+- **The answer first.** The title line (`CloseHeader.tsx`) gives the entity, the month, the status in plain words, whether
+  the books are sample or generated, and who prepared the close and, after a decision, who decided it (`decided_by` on
+  the report). Four status tiles in the rail count what needs attention; a tile with a count above zero jumps to its
+  section, and a blocker count above zero is red.
+- **One sentence for what is next.** The rail's "Next step" box (`pendingGate` and `reportGate` in
+  `src/lib/closeGate.ts`) names the first reason that applies, in this order: posting now, identity unknown, the signed-in
+  user prepared the close, blockers, nothing to approve, a rejected entry without a reason, entries left to decide, and
+  finally "Ready to submit: N approved, M rejected". After the decision it says "Closed" or what must happen first.
+- **Triage, not a flat list.** Blocks the close, entries to approve, needs a person, then explanations and timing, each
+  with a count. A finding the guardrail flagged carries a badge.
+- **Approve and reject on the entry.** Each entry is a card (`CloseEntryCard.tsx`): its memo, the amount, why it was
+  drafted, then, opened, the journal and a source button. Approve and Reject are buttons on the card; Reject opens a
+  required reason box and "Save rejection and continue". After each decision focus moves to the next undecided entry,
+  then to "Submit decision". A package with no entries shows one button, "Confirm close with no entries", which sends an
+  empty decision.
+- **Explanations as prose.** A variance explanation is paragraphs and bullet lists with its `[n]` markers turned into
+  numbered chips that open the source (`src/lib/closeProse.ts`, `ExplanationCard.tsx`). The page renders no explanation
+  whose figures are absent from its evidence; an explanation that failed verification shows "Withheld", never its text.
 - **Accountant's notation.** Balances read "$9,400.00 Cr", never a minus sign (`drCr` in `src/lib/money.ts`);
   accounts carry their names; the ledger's refusal codes and the decision door's (`not_permitted_to_decide`,
   `preparer_cannot_decide`, `invalid_decision`) are translated into plain words (`REFUSALS` in `src/lib/close.ts`).
-- **Choose the entity and month from lists.** `components/close/CloseStartForm.tsx` shows the entity and the period as
-  dropdowns fed by `GET /close/periods` (`getPeriods` in `src/lib/api.ts`); the month's one-line note shows under the
-  list, and "Generate another month..." opens a month picker limited to the range the route reports
-  (`src/lib/periods.ts` holds the range check and the default, 2026-11). If the route is missing or fails, the form
-  falls back to two text inputs, entity and period, and the server still validates them. A generated month shows a
-  "Synthetic books" chip in the summary strip; its hint carries the seed.
+- **Choose the entity and month from lists.** The rail lists them (above). With nothing on screen, the centre shows
+  `CloseStartForm.tsx`: the month's note and what preparing does in three steps. "Generate another month..." opens a month
+  picker limited to the range the route reports (`src/lib/periods.ts` holds the range check and the default, 2026-11). If
+  the route is missing or fails, the rail is not drawn and the form falls back to two text inputs, entity and period, and
+  the server still validates them. A generated month shows "Generated books" on the title line; its hint says the books were made up from a fixed seed.
 - **A hint on every control and term.** `components/Hint.tsx` has four named variants: `TermHint` (plain words or a
   badge, a tab stop), `PassiveHint` (text inside a button or summary, opens on hover and tap, not a tab stop),
   `ControlHint` (an enabled control, which gets `aria-describedby`) and `ControlHint` with `disabled` (the wrapper is
@@ -522,26 +550,37 @@ The page is built so a controller can decide quickly without being able to decid
   sentence on hover, on keyboard focus and on tap, and Escape dismisses it. The sentence is tied to its control with
   `aria-describedby` and is placed by
   `src/lib/hintPlace.ts` under the control, or above when there is no room, kept inside the window. A disabled control
-  (the submit button, "Approve all remaining", a preparer's locked bar) is wrapped so the hint can still be read, and
+  (the submit button, "Approve all remaining", a preparer's locked entry) is wrapped so the hint can still be read, and
   the hint says why it is disabled. All the wording is one typed map, `src/lib/hints.ts`; `src/lib/hints.test.ts`
   fails when a hint is over 140 characters, when a component names a key that is not in the map and when a key is
   unused. Terms carry a dashed underline, because a dotted underline means "opens the record behind this figure".
-- **Developer details last.** Agent version, release and trace id sit in a closed "Run details" section.
+- **Developer details are behind the Engineering view switch.** The switch in the header (`EngineeringSwitch.tsx`, state
+  in `src/lib/engineering.ts`, stored in the browser's `localStorage` under `hr-engineering`, off by default; children of
+  `EngineeringOnly.tsx` render only when it is on) adds to this page: the entry ids on each card, the anomaly scorer's
+  name on the "worth a look" sources, and a "How this was prepared" button on the title line. The button opens a
+  right-side drawer (`CloseEngineeringDrawer.tsx`, a native modal `<dialog>`, never inline): the agents in order with what
+  each did and whether it is code, a model or a person, the run details (agent version, release, trace id with a copy
+  button), each entry's id and posting outcome, the explanation checks and the anomaly scorer. It shows only what the API
+  returned. Escape closes it and focus returns to the button.
 - **Every figure opens its source.** A figure opens a panel with the record it was computed from, in a native modal
   `<dialog>` (`SourcePanel.tsx`: the browser's own focus containment, inert background and Escape; its evidence rows
-  are built in `src/lib/closeSources.ts`). The page renders no explanation whose figures are absent from its
-  evidence; an explanation that failed verification shows "Withheld".
+  are built in `src/lib/closeSources.ts`).
 - **Journal entries as debit and credit columns**, with totals and a balanced indicator computed in integer
   cents (`src/lib/money.ts`).
-- **Keyboard review.** `j` and `k` move, `a` approves, `r` rejects and moves focus to a required note.
-  "Approve all remaining" stays disabled until every entry has been opened once (`src/lib/close.ts`).
+- **Keyboard review.** `j` and `k` move, `a` approves, `r` rejects and moves focus to a required note; Ctrl+Enter saves
+  the note and Escape cancels the rejection. "Approve all remaining" stays disabled until every entry has been opened once
+  (`src/lib/close.ts`). The rail's "Keyboard shortcuts" button lists the keys.
 - **Separation of duties before the click.** If the signed-in user prepared the entries, the controls are
-  disabled with the reason shown (`separationBlock` in `src/lib/closeDecision.ts`). If the screen could not read who is
+  disabled with the reason shown (`separationBlock` in `src/lib/closeDecision.ts`) and the rail offers no submit button;
+  the "Next step" sentence names the person to switch to. If the screen could not read who is
   signed in (the identity read failed), approval is locked too, with the reason "We could not confirm who is signed
   in" and a reload prompt: an unknown identity locks, it never unlocks. The server still refuses a preparer's decision
   (the decision door, then the ledger); the screen does not rely on itself.
 - **Already posted.** Entries an earlier run posted (`posted_earlier`) show in their own "Already posted" section, with
   no controls: they are history, not a decision. The section also shows on the final result, after the decision.
+- **The result names the reasons.** After a decision the result lists each entry as Posted, Refused, Rejected or Not
+  posted, with the ledger's outcome in plain words. A rejected entry shows the reason typed in this session, or, when the
+  page was reloaded, the `rejection_note` the report kept (redacted by the server).
 - **Quick persona switches.** The page reloads the thread when the persona changes. Every request (load, start,
   decide) is one generation-numbered transaction in `CloseFlow.run` (`src/lib/closeFlow.ts`, built on
   `src/lib/latestOnly.ts`): only the most recently started one may apply its result, success or failure, so a slow
@@ -550,20 +589,28 @@ The page is built so a controller can decide quickly without being able to decid
   forgets both first, so the new person never sees the previous one's controls even when the package arrives before the
   identity.
 - **Nothing optimistic.** Money actions wait for the server.
-- **Tests.** `npm test` in `apps/web` runs 66 tests under `node --test` (the pure logic in `src/lib/`, including
-  `closeFlow`, `closeDecision` and the contract mirrors in `src/lib/schemas/`: `system.ts`, `filing.ts`, `close.ts`),
-  then 11 component tests under vitest with happy-dom (`src/components/Hint.dom.test.tsx`, five tests: the four hint
-  variants, including a tap and a focus on a disabled control; `src/pages/ClosePage.dom.test.tsx`, six tests: an empty
-  package confirmed by another approver, the preparer told why they cannot decide, entries posted earlier shown as
-  history on the package and the final result, a persona switch never showing the previous persona's controls, and an
-  older request that fails late changing nothing). Counts as run on 2026-12-10 (no earlier run is recorded).
+- **Tests.** `npm test` in `apps/web` runs 81 tests under `node --test` (the pure logic in `src/lib/`, including
+  `closeFlow`, `closeDecision`, `closeGate` (the "Next step" order, the tiles and the state badges), `closeProse` and the
+  contract mirrors in `src/lib/schemas/`), then 14 component tests under vitest with happy-dom, in four files:
+  `src/components/Hint.dom.test.tsx` (five: the four hint variants, including a tap and a focus on a disabled control),
+  `src/components/close/ExplanationCard.dom.test.tsx` (two: paragraphs, a real list and numbered chips that open their
+  source; a withheld explanation shows no text), `src/pages/ClosePage.dom.test.tsx` (six: an empty package confirmed by
+  another approver, the preparer told why they cannot decide, entries posted earlier shown as history on the package and
+  the final result, a persona switch never showing the previous persona's controls, and an older request that fails late
+  changing nothing) and `src/pages/HomePage.dom.test.tsx` (one: each home card links to its screen). Counts as run on
+  2026-12-11; the 2026-12-10 run was 66 and 11 on the earlier screen. No test covers the header shell, the Engineering
+  switch, either drawer, the rail's month list, the Ask page, or `/close?entity=...&period=...` opening a month.
 - **Before and after, computed by the server.** Each entry shows the balance of every account it touches
   before and after that entry, with account names; the screen only formats integer cents. Each entry's
   source panel shows the finding it came from, as the redacted copy the guardrails produce.
 
+How the screens were checked: the redesigned screens were looked at in Playwright screenshots in Chromium, at desktop and
+phone width, in light and dark mode, and by the component tests above. They were not tested with a screen reader, on real
+touch hardware, or in Safari or Firefox.
+
 In production: the controller signs in as themself through Amazon Cognito, any API task resumes the thread from a
 durable Postgres checkpointer, and entries post to a ledger service on durable storage.
-In this demo: a persona switcher (alice prepares, carol approves); the API opens the Postgres checkpointer when the
+In this demo: a persona switcher in the header (alice prepares, carol approves); the API opens the Postgres checkpointer when the
 database answers (`close/wiring.py` `startup`, called from the API lifespan) and otherwise keeps a per-process
 `MemorySaver`, because the close must run with the database down.
 
@@ -804,9 +851,10 @@ text, are listed with their tests in [GUARDRAILS.md](GUARDRAILS.md) under "Month
   year that was never closed still accepts a posting, and nothing stops posting to a month after its year has closed.
 - A clean month, August 2026, was driven in a browser through "Confirm close with no entries" on 2026-12-10, and a
   generated month (March 2025) was driven in a browser too. That is one pass each, not a recorded test.
-- The screen's hints and dropdowns were not tested with a screen reader, on a real touch device, in Safari or
-  Firefox, or in dark mode. The component tests run in happy-dom, a simulated browser, so a tap there is a dispatched
-  click, not a touch. Each hint adds a keyboard tab stop where the control it explains is disabled or a term.
+- The screen (the three-pane close, the header shell, the Engineering view, Home and Ask) was not tested with a screen
+  reader, on a real touch device, or in Safari or Firefox. It was checked in Chromium with Playwright screenshots at
+  desktop and phone width, light and dark, and by component tests. Those run in happy-dom, a simulated browser, so a tap
+  there is a dispatched click, not a touch. Each hint adds a keyboard tab stop where the control it explains is disabled or a term.
 - The Temporal workflow was tested on Temporal's time-skipping test server, not a deployed cluster.
 - Live trace export was verified once, on 2026-12-10, with `docker compose up -d otel-collector phoenix` and
   `HR_LEDGER_URL=http://localhost:8090 uv run python -m finance_agents.close run --trace`: the collector reported 25
