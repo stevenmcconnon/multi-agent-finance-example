@@ -1,4 +1,4 @@
-// The entity and month a person is choosing for a new close, and the API's menu of choices. It starts nothing and validates nothing.
+// The entity and month a person is choosing for a new close, and the API's menu of choices (re-read on request). It starts nothing and validates nothing.
 import { useEffect, useState } from "react";
 import { getPeriods, getToken } from "./api";
 import { DEFAULT_PERIOD, pickEntity, pickPeriod } from "./periods";
@@ -25,11 +25,13 @@ export function useStartChoice() {
     });
     return () => void (live = false);
   }, []);
+  /** Re-reads the menu after a close starts or is decided, so each month's state is current; the choice is kept. */
+  const reload = () => void getPeriods().then((m) => m && setMenu(m));
 
   const chooseEntity = (e: string) => {
     setEntity(e);
     setCustom(false);
     if (menu) setPeriod(pickPeriod(menu.entities.find((x) => x.entity === e)?.periods ?? []));
   };
-  return { menu, entity, period, custom, setPeriod, setCustom, setEntity: chooseEntity };
+  return { menu, entity, period, custom, setPeriod, setCustom, setEntity: chooseEntity, reload };
 }

@@ -45,7 +45,7 @@ describe("a pending package with no entries", () => {
     vi.mocked(api.getClose).mockResolvedValue(pending);
     const box = page();
     await flush();
-    expect(box.textContent).toContain("alice prepared these entries");
+    expect(box.textContent).toContain("Alice prepared this close, so another approver must decide.");
     expect(confirm(box)).toBeUndefined();
   });
 
@@ -91,7 +91,7 @@ describe("switching persona while a load is pending", () => {
     expect(confirm(box)).toBeUndefined(); // the package is here, the identity is not: nothing to click yet
     await flush(() => me.resolve(as("alice")));
     expect(confirm(box)).toBeUndefined();
-    expect(box.textContent).toContain("alice prepared these entries");
+    expect(box.textContent).toContain("Alice prepared this close, so another approver must decide.");
   });
 
   it("ignores an older request that fails late: no error, and the newer load keeps its busy line", async () => {

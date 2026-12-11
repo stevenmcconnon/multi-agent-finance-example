@@ -31,3 +31,17 @@ test("books_source is optional, and an unknown kind is dropped instead of failin
   assert.equal(m.generate, null);
   assert.equal(m.entities[0].periods[0].note, "");
 });
+
+test("a month may carry its latest close; an older API without those fields still parses", async () => {
+  const { PeriodMenu } = await import("./close.ts");
+  const month = { period: "2026-11", label: "November 2026", source: "demo" };
+  const m = PeriodMenu.parse({
+    entities: [{ entity: "acme-us", name: "Acme US", periods: [{ ...month, state: "awaiting_approval", thread_id: "close-1", prepared_by: "alice", decided_by: null }, { ...month, period: "2026-12", state: "archived" }] }],
+  });
+  const [nov, dec] = m.entities[0].periods;
+  assert.equal(m.entities[0].name, "Acme US");
+  assert.deepEqual([nov.state, nov.thread_id, nov.prepared_by], ["awaiting_approval", "close-1", "alice"]);
+  assert.equal(dec.state, undefined); // an unknown state is dropped, not fatal
+  const old = PeriodMenu.parse({ entities: [{ entity: "acme-us", periods: [month] }] });
+  assert.deepEqual([old.entities[0].name, old.entities[0].periods[0].state, old.entities[0].periods[0].thread_id], [undefined, undefined, undefined]);
+});

@@ -1,6 +1,105 @@
+/* The app's one design language: colour, radius and shadow tokens (light and dark) and the few global utilities.
+   Every screen uses these names (bg-ink, text-accent, border-rule, bg-good-soft ...); keep them stable. */
 @import "tailwindcss";
 
-body {
-  @apply bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100;
-  font-family: ui-sans-serif, system-ui, sans-serif;
+:root {
+  --ink: #0f1b2d; /* header bar and primary buttons */
+  --ink-text: #f4f6fa; /* text on ink */
+  --accent: #2563eb;
+  --on-accent: #ffffff; /* text on an accent fill */
+  --accent-soft: #e8efff;
+  --surface: #ffffff; /* cards and the reading column */
+  --surface-muted: #f4f6f9; /* page background, rails, table heads */
+  --rule: #e3e7ee; /* borders and dividers */
+  --text: #111827;
+  --text-muted: #5b6474;
+  --good: #15803d;
+  --good-soft: #e9f7ee;
+  --warn: #b45309;
+  --warn-soft: #fdf3e2;
+  --bad: #b91c1c;
+  --bad-soft: #fdecec;
+  --info: #1d4ed8;
+  --info-soft: #e8efff;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #0b1220;
+    --ink-text: #e6eaf2;
+    --accent: #6d9bff;
+    --on-accent: #0b1220;
+    --accent-soft: #1a2747;
+    --surface: #141b27;
+    --surface-muted: #0e141e;
+    --rule: #263042;
+    --text: #e6eaf2;
+    --text-muted: #9aa4b5;
+    --good: #4ade80;
+    --good-soft: #10291b;
+    --warn: #f5b454;
+    --warn-soft: #2e2210;
+    --bad: #f87171;
+    --bad-soft: #321517;
+    --info: #8db4ff;
+    --info-soft: #172442;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-ink: var(--ink);
+  --color-ink-text: var(--ink-text);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-rule: var(--rule);
+  --color-fg: var(--text);
+  --color-fg-muted: var(--text-muted);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --radius-card: 0.625rem;
+  --shadow-card: 0 1px 2px rgb(15 27 45 / 0.06), 0 1px 3px rgb(15 27 45 / 0.04);
+  --shadow-pop: 0 8px 24px rgb(15 27 45 / 0.16), 0 2px 6px rgb(15 27 45 / 0.08);
+}
+
+/* Money and counts: digits line up in columns. */
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* In the base layer, so any utility class on an element still wins over these defaults. */
+@layer base {
+  body {
+    @apply bg-surface-muted text-fg antialiased;
+    font-family:
+      ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  /* One visible focus ring for every control. */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }

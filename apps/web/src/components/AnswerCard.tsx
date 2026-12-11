@@ -1,58 +1,99 @@
-import { answerOutcome, modelName } from "@/lib/present";
+// One turn's result: the answer text with numbered source chips and a plain-words trust line, a completed action, or a
+// friendly "no answer" that says why and what to try. The sources themselves are listed by the page (CitationList).
+import { Link } from "react-router-dom";
+import { useEngineering } from "@/lib/engineering";
+import { answerOutcome, modelName, nextStep, splitCitations, trustLine } from "@/lib/present";
 import type { Answer } from "@/lib/schemas";
-import CitationList from "./CitationList";
 import { TermHint, TERM } from "./Hint";
+import Icon from "./Icon";
 
-export default function AnswerCard({ answer }: { answer: Answer }) {
-  const pct = Math.round(answer.confidence * 100);
-  const v = answer.verification;
+type Props = { answer: Answer; activeSource?: number | null; onSource?: (n: number, scroll: boolean) => void };
+
+const TRUST_STYLE = { good: "text-good", warn: "text-warn", bad: "text-bad" } as const;
+
+export default function AnswerCard({ answer, activeSource = null, onSource }: Props) {
+  const engineering = useEngineering();
   const outcome = answerOutcome(answer.reason, answer.abstained);
+  const v = answer.verification;
+
   if (outcome.kind === "done") {
     return (
-      <div className="rounded border border-green-300 bg-green-50 p-4 dark:border-green-700 dark:bg-green-950/40">
-        <p className="flex flex-wrap items-center gap-2 font-medium text-green-900 dark:text-green-200">
-          <TermHint k="answer.done"><span className="rounded bg-green-600 px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-white">{outcome.badge}</span></TermHint>
-          {outcome.headline}
+      <div className="rounded-card border border-good/30 bg-good-soft p-4">
+        <p className="flex items-center gap-2 font-semibold text-good">
+          <Icon name="check" />
+          <TermHint k="answer.done">{outcome.badge}</TermHint>
         </p>
-        {answer.text && <p className="mt-1 break-words text-sm text-green-900/80 dark:text-green-200/80">{answer.text}</p>}
+        {answer.text && <p className="mt-1 break-words text-sm">{answer.text}</p>}
       </div>
     );
   }
   if (outcome.kind === "none") {
+    const plain = !!answer.text && !answer.reason?.startsWith("action_");
     return (
-      <div className="rounded border border-amber-300 bg-amber-50 p-4 dark:border-amber-700 dark:bg-amber-950/40">
-        <p className="flex flex-wrap items-center gap-2 font-medium text-amber-900 dark:text-amber-200">
-          <TermHint k="answer.none"><span className="rounded bg-amber-600 px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-white">{outcome.badge}</span></TermHint>
-          {/* for a plain non-answer the server's sentence below already says why; the headline would repeat it */}
-          {(!answer.text || answer.reason?.startsWith("action_")) && outcome.headline}
+      <div className="rounded-card border border-warn/30 bg-warn-soft p-4">
+        <p className="flex flex-wrap items-center gap-2 font-semibold text-warn">
+          <Icon name="info" />
+          {/* for a plain non-answer the server's sentence already says why; an action keeps the headline and its detail */}
+          <TermHint k="answer.none">{plain ? answer.text : outcome.headline || outcome.badge}</TermHint>
         </p>
-        {answer.text && <p className="mt-1 break-words text-sm text-amber-900/80 dark:text-amber-200/80">{answer.text}</p>}
+        {answer.text && !plain && <p className="mt-1 break-words text-sm">{answer.text}</p>}
+        <p className="mt-2 text-sm text-fg-muted">
+          <span className="font-medium text-fg">What to try: </span>
+          {nextStep(answer.reason)}
+          {answer.reason === "no_relevant_evidence" && (
+            <>
+              {" "}
+              <Link to="/documents" className="font-medium text-accent hover:underline">See your documents</Link>
+            </>
+          )}
+        </p>
       </div>
     );
   }
+
+  const count = answer.citations.length;
+  const trust = trustLine(count, answer.confidence, v?.grounded);
   return (
-    <div className="space-y-3 rounded border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
-      <p className="whitespace-pre-wrap break-words">{answer.text}</p>
-      <div className="flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
-        <TermHint k="answer.confidence" className={TERM}>Confidence</TermHint>
-        <span className="h-2 w-32 overflow-hidden rounded bg-neutral-200 dark:bg-neutral-800" role="meter" aria-label="Grounded answer confidence" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-          <span className={`block h-full ${pct >= 70 ? "bg-green-500" : pct >= 40 ? "bg-amber-500" : "bg-red-500"}`} style={{ width: `${pct}%` }} />
+    <div className="rounded-card border border-rule bg-surface p-5 shadow-card">
+      <p className="whitespace-pre-wrap text-[1.0625rem] leading-relaxed [overflow-wrap:anywhere]">
+        {splitCitations(answer.text, count).map((part, i) =>
+          typeof part === "string" ? (
+            part
+          ) : (
+            <button
+              key={i}
+              type="button"
+              aria-label={`Source ${part}`}
+              aria-pressed={activeSource === part}
+              onClick={() => onSource?.(part, true)}
+              onFocus={() => onSource?.(part, false)}
+              className={`mx-0.5 inline-flex h-5 min-w-5 -translate-y-0.5 items-center justify-center rounded px-1 align-middle text-xs font-semibold tabular transition-colors ${
+                activeSource === part ? "bg-accent text-on-accent" : "bg-accent-soft text-accent hover:bg-accent hover:text-on-accent"
+              }`}
+            >
+              {part}
+            </button>
+          ),
+        )}
+      </p>
+      <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-rule pt-3 text-sm">
+        <span className={`flex items-center gap-1.5 font-medium ${TRUST_STYLE[trust.tone]}`}>
+          <Icon name={trust.tone === "good" ? "shield" : "alert"} />
+          <TermHint k="answer.verification" className={TERM}>{trust.text}</TermHint>
         </span>
-        <span>{pct}%</span>
+        {engineering && (
+          <span className="font-mono text-xs text-fg-muted">
+            <TermHint k="answer.confidence" className={TERM}>confidence {Math.round(answer.confidence * 100)}%</TermHint>
+            {v && ` · ${v.unsupported_claims.length} unsupported`}
+            {v?.verifier_model && ` · checked by ${modelName(v.verifier_model)}`}
+          </span>
+        )}
       </div>
-      {v && (
-        <p className={`text-xs ${v.grounded ? "text-green-700 dark:text-green-300" : "text-red-700 dark:text-red-300"}`}>
-          <TermHint k="answer.verification" className={TERM}>Verification</TermHint>: {v.grounded ? "grounded" : "not grounded"} · {v.unsupported_claims.length} unsupported claim
-          {v.unsupported_claims.length === 1 ? "" : "s"}
-          {v.verifier_model && <span className="text-neutral-500"> · {modelName(v.verifier_model)}</span>}
-          {v.unsupported_claims.length > 0 && (
-            <ul className="ml-4 mt-1 list-disc">
-              {v.unsupported_claims.map((c) => <li key={c}>{c}</li>)}
-            </ul>
-          )}
-        </p>
+      {v && v.unsupported_claims.length > 0 && (
+        <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm text-bad">
+          {v.unsupported_claims.map((c) => <li key={c}>{c}</li>)}
+        </ul>
       )}
-      <CitationList citations={answer.citations} />
     </div>
   );
 }

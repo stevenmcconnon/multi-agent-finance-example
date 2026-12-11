@@ -1,29 +1,32 @@
-// The month-end close screen: URL state, selection, keyboard shortcuts and submitting a decision. Rendering lives in components/close/;
-// loading and retry live in lib/useCloseReview.ts; the rules live in lib/closeDecision.ts (marks, counts) and lib/close.ts (triage, wording).
+// The month-end close screen: URL state, selection, keyboard shortcuts and submitting a decision, laid out as a three-pane
+// workspace (months, the close document, the decision rail). Rendering lives in components/close/; loading and retry live in
+// lib/useCloseReview.ts; the rules live in lib/closeDecision.ts (marks, counts), lib/close.ts (triage, wording) and
+// lib/closeGate.ts (the rail's sentence and tiles).
 import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router-dom";
-import { useEffect, useRef, useState } from "react";
-import { PassiveHint } from "@/components/Hint";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import CloseEngineeringDrawer from "@/components/close/CloseEngineeringDrawer";
 import CloseEntryCard from "@/components/close/CloseEntryCard";
+import CloseHeader from "@/components/close/CloseHeader";
 import CloseNotices from "@/components/close/CloseNotices";
 import CloseResult from "@/components/close/CloseResult";
 import CloseStartForm from "@/components/close/CloseStartForm";
-import DecisionBar from "@/components/close/DecisionBar";
-import EntriesOverview from "@/components/close/EntriesOverview";
+import EntriesOverview, { YearEndNote } from "@/components/close/EntriesOverview";
 import ExplanationCard from "@/components/close/ExplanationCard";
 import FindingCard from "@/components/close/FindingCard";
+import GateRail from "@/components/close/GateRail";
+import PeriodRail, { GENERATE } from "@/components/close/PeriodRail";
 import PostedEarlier from "@/components/close/PostedEarlier";
 import ReviewExtras from "@/components/close/ReviewExtras";
-import RunDetails from "@/components/close/RunDetails";
 import Section from "@/components/close/Section";
 import SourcePanel from "@/components/close/SourcePanel";
-import { FOCUS } from "@/components/close/styles";
-import SummaryStrip from "@/components/close/SummaryStrip";
-import { decideClose, startClose } from "@/lib/api";
+import { AUTH_MODE, PERSONAS, decideClose, startClose } from "@/lib/api";
 import { allOpened, approveRemaining, buildDecision, canSubmit, decisionCounts, isDecided, nextUndecided, separationBlock, type Marks, type Notes } from "@/lib/closeDecision";
-import { entryState, periodLabel, postedState, releaseLine, resultBanner, statusPill, summaryCounts, triage, viewOf, type SummaryCount } from "@/lib/close";
+import { entryState, periodLabel, postedState, resultBanner, statusPill, triage, viewOf, type SummaryCount } from "@/lib/close";
+import { pendingGate, reportGate, statusTiles, type Gate } from "@/lib/closeGate";
 import type { Source } from "@/lib/closeSources";
-import { monthIssue } from "@/lib/periods";
+import { useEngineering } from "@/lib/engineering";
+import { labelFor, monthIssue } from "@/lib/periods";
 import { useCloseReview } from "@/lib/useCloseReview";
 import { useStartChoice } from "@/lib/useStartChoice";
 import { useFocusRequest } from "@/lib/useFocusRequest";
@@ -31,9 +34,14 @@ import { useFocusRequest } from "@/lib/useFocusRequest";
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/; // mirrors PERIOD_PATTERN in close/books.py; the server checks it again
 const SECTION_ID: Record<SummaryCount["key"], string> = { blockers: "sec-blockers", entries: "sec-entries", people: "sec-people", timing: "sec-timing" };
 const editable = (t: EventTarget | null) => t instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName);
+// The person who may approve, offered by name when the preparer is looking. Only the demo's persona switcher can switch.
+const APPROVER = AUTH_MODE === "local" ? (PERSONAS.find((p) => p.role === "operations admin")?.user ?? null) : null;
+const LIST = "divide-y divide-rule overflow-hidden rounded-card border border-rule";
 
 // State flow, one step per owner:
 //   URL `?thread=` and the signed-in persona -> lib/useCloseReview.ts reloads on a thread or `hr-persona` change;
+//   URL `?entity=&period=` (a link from elsewhere) or a month picked in the rail -> `openMonth`: the month's latest close
+//     from GET /close/periods opens by its thread, else the close starts; both end in `?thread=`;
 //   atomic load -> lib/closeFlow.ts applies identity and package together, and lib/latestOnly.ts drops a stale load;
 //   local decision marks and notes -> this page's state, with the rules in lib/closeDecision.ts (nothing is sent yet);
 //   atomic submit -> `run("deciding", ...)` in the same closeFlow, which replaces the package with the report;
@@ -42,15 +50,22 @@ const editable = (t: EventTarget | null) => t instanceof HTMLElement && ["INPUT"
 export default function ClosePage() {
   const [params, setParams] = useSearchParams();
   const thread = params.get("thread");
-  const { menu, entity, period, custom, setEntity, setPeriod, setCustom } = useStartChoice();
+  const linkEntity = params.get("entity");
+  const linkPeriod = params.get("period");
+  const { menu, entity, period, custom, setEntity, setPeriod, setCustom, reload } = useStartChoice();
+  const engineering = useEngineering();
   const [source, setSource] = useState<Source | null>(null);
+  const [how, setHow] = useState(false);
+  const [sent, setSent] = useState<{ thread: string; rejected: Record<string, string> } | null>(null); // reasons the report does not echo
   const [active, setActive] = useState(-1);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const [marks, setMarks] = useState<Marks>({});
   const [notes, setNotes] = useState<Notes>({});
   const opener = useRef<HTMLElement | null>(null);
+  const howButton = useRef<HTMLButtonElement>(null);
   const noteBox = useRef<HTMLTextAreaElement>(null);
   const banner = useRef<HTMLElement>(null);
+  const linked = useRef("");
   const focusNote = useFocusRequest(() => noteBox.current?.focus());
   const focusSubmit = useFocusRequest(() => document.getElementById("submit-decision")?.focus());
   const focusResult = useFocusRequest(() => banner.current?.focus());
@@ -74,14 +89,45 @@ export default function ClosePage() {
   const canAct = !!pkg && !blockedBy && !busy;
   const accounts = (pkg ?? report)?.accounts ?? {};
   const t = view ? triage(view) : null;
-  const barShown = !!pkg;
+  const meta = (report ?? pkg) ?? null;
 
-  // the decision bar sits over the bottom of the page: keep focused and scrolled-to content clear of it
+  // the decision bar sits over the bottom of a narrow screen: keep focused and scrolled-to content clear of it
   useEffect(() => {
-    if (!barShown) return;
-    document.documentElement.style.scrollPaddingBottom = "9rem";
+    if (!pkg) return;
+    document.documentElement.style.scrollPaddingBottom = "8rem";
     return () => void (document.documentElement.style.scrollPaddingBottom = "");
-  }, [barShown]);
+  }, [pkg]);
+
+  // a package shows its first entry open until another is chosen, so that one counts as opened
+  const current = active < 0 && ids.length ? 0 : active;
+  const seen = current === 0 && ids.length ? new Set(opened).add(ids[0]) : opened;
+
+  const runClose = (e: string, p: string) =>
+    void run("running", () => startClose(e, p)).then((o) => {
+      if (!o) return;
+      reset();
+      setParams({ thread: o.thread_id });
+      reload();
+    });
+  /** A month's latest close opens by its thread; a month with none is started. One path for the rail and for links. */
+  const openMonth = (e: string, p: string) => {
+    setEntity(e);
+    setPeriod(p);
+    const latest = menu?.entities.find((x) => x.entity === e)?.periods.find((x) => x.period === p)?.thread_id;
+    if (latest) {
+      if (latest !== thread) setParams({ thread: latest });
+    } else if (PERIOD.test(p) && e.trim()) runClose(e.trim(), p);
+    else setError({ message: "Enter an entity and a period like 2026-11.", retry: false });
+  };
+  // a link like /close?entity=acme-us&period=2026-11 opens or starts that month once, after the month list has loaded
+  const openLink = useEffectEvent((e: string, p: string) => openMonth(e, p));
+  useEffect(() => {
+    if (thread || !linkEntity || !linkPeriod || menu === undefined) return;
+    const key = `${linkEntity}|${linkPeriod}`;
+    if (linked.current === key) return;
+    linked.current = key;
+    openLink(linkEntity, linkPeriod);
+  }, [thread, linkEntity, linkPeriod, menu]);
 
   const show = (s: Source, el: HTMLElement) => {
     opener.current = el;
@@ -91,10 +137,14 @@ export default function ClosePage() {
     flushSync(() => setSource(null)); // the modal dialog must be gone before focus can return to the figure
     opener.current?.focus();
   };
+  const closeHow = () => {
+    flushSync(() => setHow(false));
+    howButton.current?.focus();
+  };
   const select = (i: number) => {
     const next = Math.max(0, Math.min(entries.length - 1, i));
     setActive(next);
-    setOpened((o) => new Set(o).add(ids[next]));
+    setOpened(new Set(seen).add(ids[next]));
     setFocusEntry({ id: ids[next] });
   };
   // opening an entry brings it into view and puts focus on its row; scroll-padding keeps it clear of the bar
@@ -124,13 +174,13 @@ export default function ClosePage() {
   };
 
   useEffect(() => {
-    if (!canAct || source || !ids.length) return;
+    if (!canAct || source || how || !ids.length) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || editable(e.target)) return;
-      if (e.key === "j") select(active + 1);
-      else if (e.key === "k") select(active - 1);
-      else if (e.key === "a" && active >= 0) mark(ids[active], "approve");
-      else if (e.key === "r" && active >= 0) mark(ids[active], "reject");
+      if (e.key === "j") select(current + 1);
+      else if (e.key === "k") select(current - 1);
+      else if (e.key === "a" && current >= 0) mark(ids[current], "approve");
+      else if (e.key === "r" && current >= 0) mark(ids[current], "reject");
       else return;
       e.preventDefault();
     };
@@ -148,129 +198,158 @@ export default function ClosePage() {
     if (!PERIOD.test(period) || !entity.trim()) return setError({ message: "Enter an entity and a period like 2026-11.", retry: false });
     const issue = custom ? monthIssue(period, menu?.generate ?? null) : "";
     if (issue) return setError({ message: issue, retry: false });
-    void run("running", () => startClose(entity.trim(), period)).then((o) => {
-      if (!o) return;
-      reset();
-      setParams({ thread: o.thread_id });
-    });
+    if (custom) runClose(entity.trim(), period);
+    else openMonth(entity.trim(), period);
   };
   const submit = () => {
     const d = buildDecision(ids, marks, notes);
+    setSent({ thread: outcome!.thread_id, rejected: d.rejected });
     void run("deciding", () => decideClose(outcome!.thread_id, d.approved, d.rejected)).then((o) => {
       if (!o) return;
       reset();
       focusResult();
+      reload();
     });
   };
 
   const ready = outcome && busy !== "running" && busy !== "loading";
-  const meta = (report ?? pkg) ?? null;
   const pill = outcome && t ? statusPill(outcome.status, t.blockers.length, !!blockedBy) : null;
-  const release = releaseLine((pkg ?? report)?.agent_version, (pkg ?? report)?.release);
-  const traceId = outcome?.trace_id ?? report?.trace_id;
-  const startForm = <CloseStartForm menu={menu} entity={entity} period={period} custom={custom} busy={busy} setEntity={setEntity} setPeriod={setPeriod} setCustom={setCustom} onSubmit={start} />;
+  const tiles = t ? statusTiles(t, !!pkg) : [];
+  const entityName = menu?.entities.find((x) => x.entity === (meta?.entity ?? entity))?.name || meta?.entity || entity;
+  const gate: Gate = pkg
+    ? pendingGate({ me, preparedBy: pkg.prepared_by, switchTo: APPROVER, blockers: t?.blockers.length ?? 0, ids, marks, notes, posting: busy === "deciding" })
+    : report
+      ? reportGate(report)
+      : busy === "running"
+        ? { tone: "blue", text: "Preparing the close…" }
+        : { tone: "neutral", text: "Run the close to see what needs a decision." };
   const finding = (f: Parameters<typeof FindingCard>[0]["finding"]) => <FindingCard key={f.id} finding={f} onShow={show} />;
+  const railSelected = custom && !outcome ? GENERATE : (meta?.period ?? period);
 
   return (
-    <div className={`space-y-5 ${barShown ? "pb-40" : ""} ${source ? "sm:pr-96" : ""}`}>
-      <div>
-        <h1 className="text-xl font-semibold">Month-end close</h1>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">Every figure with a dotted underline opens the record it was computed from.</p>
-      </div>
+    <div className="@container mx-auto w-full max-w-[1400px] px-4 pt-6 sm:px-6 @4xl:pb-10">
+      <div className="flex flex-col gap-6 @4xl:grid @4xl:grid-cols-[minmax(0,1fr)_17rem] @4xl:items-start @6xl:grid-cols-[14.5rem_minmax(0,1fr)_18rem] @6xl:gap-8">
+        <PeriodRail
+          menu={menu}
+          entity={meta?.entity ?? entity}
+          selected={railSelected}
+          busy={busy === "running" || busy === "deciding"}
+          onEntity={(e) => {
+            setEntity(e);
+            setParams({});
+          }}
+          onPick={(p) => openMonth(meta?.entity ?? entity, p)}
+          onGenerate={() => {
+            setCustom(true);
+            setParams({});
+          }}
+        />
 
-      <CloseNotices busy={busy} status={pill ? `Status: ${pill.label}` : undefined} notFound={notFound} error={error} onRetry={retry} />
+        <div className="min-w-0 space-y-7">
+          <CloseNotices busy={busy} status={pill ? `Status: ${pill.label}` : undefined} notFound={notFound} error={error} onRetry={retry} preparing={custom ? undefined : `the ${labelFor(undefined, period)} close`} />
 
-      {!outcome && (
-        <section aria-label="Start a close" className="space-y-3 rounded border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
-          <p className="text-sm">{busy || error || notFound ? "Prepare a close for an entity and period." : "No close is open. Prepare one for an entity and period; an approver reviews it before anything posts."}</p>
-          {startForm}
-        </section>
-      )}
+          {!outcome && !busy && <CloseStartForm menu={menu} entity={entity} period={period} custom={custom} busy={busy} setEntity={setEntity} setPeriod={setPeriod} onSubmit={start} />}
 
-      {ready && report && <CloseResult report={report} banner={resultBanner(report)} accounts={accounts} bannerRef={banner} onShow={show} />}
-
-      {ready && meta && pill && t && (
-        <SummaryStrip heading={`${periodLabel(meta.period)} · ${meta.entity}`} pill={pill} preparedBy={pkg?.prepared_by ?? report?.entries[0]?.prepared_by} synthetic={meta.books_source?.kind === "generated" ? meta.books_source : undefined} counts={summaryCounts(t, !!pkg)} onJump={jump} />
-      )}
-
-      {outcome && (
-        <details key={outcome.thread_id} className="rounded border border-neutral-200 bg-white text-sm dark:border-neutral-800 dark:bg-neutral-900">
-          <summary className={`cursor-pointer rounded p-3 font-medium ${FOCUS}`}><PassiveHint k="close.startAnother">Start another close</PassiveHint></summary>
-          <div className="p-3 pt-0">{startForm}</div>
-        </details>
-      )}
-
-      {ready && t && (
-        <>
-          {t.blockers.length > 0 && (
-            <Section id={SECTION_ID.blockers} title="Blocks the close" count={t.blockers.length} empty="">
-              <ul className="space-y-2">{t.blockers.map(finding)}</ul>
-            </Section>
+          {ready && meta && pill && (
+            <CloseHeader
+              entityName={entityName}
+              period={periodLabel(meta.period)}
+              pill={pill}
+              preparedBy={pkg?.prepared_by ?? report?.entries[0]?.prepared_by}
+              decidedBy={report?.decided_by}
+              books={meta.books_source}
+              tiles={tiles}
+              onJump={jump}
+              onHow={engineering ? () => setHow(true) : undefined}
+              howRef={howButton}
+            />
           )}
-          <Section id={SECTION_ID.entries} title={pkg ? "Entries to approve" : "Entries"} count={t.entries.length} empty="No entries were drafted.">
-            {pkg && <EntriesOverview pkg={pkg} />}
-            <ol className="space-y-2">
-              {t.entries.map((e, i) => (
-                <CloseEntryCard
-                  key={e.id}
-                  entry={e}
-                  open={pkg ? i === active : true}
-                  deciding={!!pkg}
-                  active={i === active}
-                  state={pkg ? entryState(e.id, opened, marks, notes) : postedState(report, e.id)}
-                  findings={view?.findings ?? []}
-                  accounts={accounts}
-                  mark={marks[e.id]}
-                  note={notes[e.id] ?? ""}
-                  noteSaved={isDecided(e.id, marks, notes)}
-                  canAct={canAct}
-                  lock={blockedBy ? "common.preparerLocked" : busy ? "common.busy" : null}
-                  noteRef={noteBox}
-                  onSelect={() => select(i)}
-                  onShow={show}
-                  onMark={(m) => mark(e.id, m)}
-                  onNote={(text) => setNotes((n) => ({ ...n, [e.id]: text }))}
-                  onCancelReject={() => cancelReject(e.id)}
-                  onSaveNote={() => advance(e.id, marks, notes)}
-                />
-              ))}
-            </ol>
-          </Section>
-          {(pkg ?? report) && <PostedEarlier entries={(pkg ?? report)!.posted_earlier} accounts={accounts} onShow={show} />}
-          <Section id={SECTION_ID.people} title="Needs a person" count={t.people.length} empty="Nothing needs a person.">
-            <ul className="space-y-2">{t.people.map(finding)}</ul>
-          </Section>
-          <Section id={SECTION_ID.timing} title="Timing, no entry" count={t.timing.length} empty="No timing items.">
-            <ul className="space-y-2">{t.timing.map(finding)}</ul>
-          </Section>
-          <Section title="Explanations" count={t.explanations.length} empty="No variance needed an explanation.">
-            <ul className="space-y-2">{t.explanations.map((c) => <ExplanationCard key={c.account} commentary={c} accounts={accounts} onShow={show} />)}</ul>
-          </Section>
-          {pkg && <ReviewExtras pkg={pkg} onShow={show} />}
-        </>
-      )}
 
-      {ready && (release || traceId) && <RunDetails release={release} traceId={traceId} />}
+          {ready && report && <CloseResult report={report} banner={resultBanner(report)} accounts={accounts} rejected={sent?.thread === outcome?.thread_id ? sent?.rejected : undefined} bannerRef={banner} onShow={show} />}
 
-      {source && <SourcePanel source={source} onClose={closePanel} />}
-      {barShown && ready && (
-        <DecisionBar
-          counts={decisionCounts(ids, marks, notes)}
-          locked={blockedBy ? `${blockedBy} Switch to another approver to decide.` : null}
-          canAct={canAct}
-          allOpened={allOpened(ids, opened)}
-          openedText={`Open every entry before approving them all (${opened.size} of ${ids.length} opened).`}
-          busy={busy === "deciding"}
-          ready={canSubmit(ids, marks, notes)}
-          empty={ids.length === 0}
-          rightOffset={!!source}
+          {ready && t && (
+            <>
+              {t.blockers.length > 0 && (
+                <Section id={SECTION_ID.blockers} title="Blocks the close" count={t.blockers.length} empty="" lead="The close cannot finish until a person resolves these.">
+                  <ul className={`${LIST} border-bad/40 bg-surface shadow-card`}>{t.blockers.map(finding)}</ul>
+                </Section>
+              )}
+              {pkg && <YearEndNote pkg={pkg} />}
+              <Section id={SECTION_ID.entries} title={pkg ? "Entries to approve" : "Entries"} count={t.entries.length} empty={pkg ? "No entries were drafted. The books reconcile as they are." : "No entries were drafted."} lead={pkg && t.entries.length ? "Each entry posts only if it is approved. Open one to see its journal lines and source." : undefined}>
+                <ol className="space-y-3">
+                  {t.entries.map((e, i) => (
+                    <CloseEntryCard
+                      key={e.id}
+                      entry={e}
+                      index={i}
+                      open={pkg ? i === current : true}
+                      deciding={!!pkg}
+                      active={i === current}
+                      state={pkg ? entryState(e.id, seen, marks, notes) : postedState(report, e.id)}
+                      findings={view?.findings ?? []}
+                      accounts={accounts}
+                      mark={marks[e.id]}
+                      note={notes[e.id] ?? ""}
+                      noteSaved={isDecided(e.id, marks, notes)}
+                      canAct={canAct}
+                      lock={blockedBy ? "common.preparerLocked" : busy ? "common.busy" : null}
+                      noteRef={noteBox}
+                      onSelect={() => select(i)}
+                      onShow={show}
+                      onMark={(m) => mark(e.id, m)}
+                      onNote={(text) => setNotes((n) => ({ ...n, [e.id]: text }))}
+                      onCancelReject={() => cancelReject(e.id)}
+                      onSaveNote={() => advance(e.id, marks, notes)}
+                    />
+                  ))}
+                </ol>
+                {pkg && <EntriesOverview pkg={pkg} />}
+              </Section>
+              {meta && <PostedEarlier entries={meta.posted_earlier} accounts={accounts} onShow={show} />}
+              <Section id={SECTION_ID.people} title="Needs a person" count={t.people.length} empty="Nothing needs a person." lead={t.people.length ? "A person checks these. They do not stop the entries from being decided." : undefined}>
+                <ul className={`${LIST} bg-surface shadow-card`}>{t.people.map(finding)}</ul>
+              </Section>
+              <Section title="Variance explanations" count={t.explanations.length} empty="No change from last month needed an explanation." lead={t.explanations.length ? "Written from the ledger and policy, checked against the books. Numbered chips open each source." : undefined}>
+                <ul className="space-y-3">{t.explanations.map((c) => <ExplanationCard key={c.account} commentary={c} accounts={accounts} onShow={show} />)}</ul>
+              </Section>
+              {pkg && <ReviewExtras pkg={pkg} onShow={show} />}
+              <Section id={SECTION_ID.timing} title="Timing, no entry" count={t.timing.length} empty="No timing items." lead={t.timing.length ? "For information: these clear on their own next month." : undefined}>
+                <ul className={`${LIST} bg-surface-muted/40`}>{t.timing.map(finding)}</ul>
+              </Section>
+            </>
+          )}
+        </div>
+
+        <GateRail
+          idle={!outcome && !busy}
+          tiles={tiles}
+          gate={gate}
+          pending={
+            pkg && ready
+              ? {
+                  counts: decisionCounts(ids, marks, notes),
+                  locked: !!blockedBy,
+                  canAct,
+                  allOpened: allOpened(ids, seen),
+                  openedText: `Open every entry before approving them all (${ids.filter((id) => seen.has(id)).length} of ${ids.length} opened).`,
+                  busy: busy === "deciding",
+                  ready: canSubmit(ids, marks, notes),
+                  empty: ids.length === 0,
+                }
+              : null
+          }
+          onJump={jump}
           onApproveRest={() => {
             setMarks(approveRemaining(ids, marks, notes));
             focusSubmit();
           }}
           onSubmit={submit}
+          onRunAgain={ready && report && report.status !== "closed" ? () => runClose(report.entity, report.period) : undefined}
         />
-      )}
+      </div>
+
+      {source && <SourcePanel source={source} onClose={closePanel} />}
+      {how && outcome && <CloseEngineeringDrawer outcome={outcome} onClose={closeHow} />}
     </div>
   );
 }

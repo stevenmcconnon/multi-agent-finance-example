@@ -1,4 +1,6 @@
+// A write action waiting for a person: what it would do, why, its inputs, and Approve / Deny. Nothing runs until decided.
 import { ControlHint } from "./Hint";
+import Icon from "./Icon";
 
 type Props = {
   tool: string;
@@ -9,24 +11,43 @@ type Props = {
   onDecide: (approved: boolean) => void;
 };
 
+const words = (id: string) => id.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
+
 export default function HitlCard({ tool, arguments: args, reason, decided, busy, onDecide }: Props) {
   return (
-    <div className="space-y-2 rounded border border-amber-300 bg-amber-50 p-4 dark:border-amber-700 dark:bg-amber-950/40">
-      <p className="break-words font-medium text-amber-900 dark:text-amber-200">Approval required: {tool}</p>
-      {reason && <p className="break-words text-sm text-amber-900/80 dark:text-amber-200/80">{reason}</p>}
-      <pre className="whitespace-pre-wrap break-words rounded bg-white p-2 text-xs dark:bg-neutral-900">{JSON.stringify(args, null, 2)}</pre>
-      {decided === undefined ? (
-        <div className="flex gap-2">
-          <ControlHint k={busy ? "common.busy" : "hitl.approve"} disabled={busy}><button disabled={busy} onClick={() => onDecide(true)} className="rounded bg-green-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-green-700 disabled:opacity-50">
-            Approve
-          </button></ControlHint>
-          <ControlHint k={busy ? "common.busy" : "hitl.deny"} disabled={busy}><button disabled={busy} onClick={() => onDecide(false)} className="rounded bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50">
-            Deny
-          </button></ControlHint>
+    <div className="overflow-hidden rounded-card border border-warn/40 bg-surface shadow-card">
+      <div className="flex items-center gap-2 border-b border-warn/30 bg-warn-soft px-4 py-2 text-sm font-semibold text-warn">
+        <Icon name="shield" />
+        {decided === undefined ? "Your approval is needed" : decided ? "Approved" : "Denied"}
+      </div>
+      <div className="space-y-3 p-4">
+        <div>
+          <p className="break-words font-semibold">{words(tool)}</p>
+          {reason && <p className="mt-0.5 break-words text-sm text-fg-muted">{reason}</p>}
         </div>
-      ) : (
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">{decided ? "Approved" : "Denied"} — stream resumed.</p>
-      )}
+        {Object.keys(args).length > 0 && (
+          <dl className="divide-y divide-rule rounded-lg border border-rule text-sm">
+            {Object.entries(args).map(([k, v]) => (
+              <div key={k} className="grid gap-x-3 px-3 py-1.5 sm:grid-cols-[9rem_1fr]">
+                <dt className="text-fg-muted">{words(k)}</dt>
+                <dd className="break-words [overflow-wrap:anywhere]">{typeof v === "string" ? v : JSON.stringify(v)}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {decided === undefined ? (
+          <div className="flex flex-wrap gap-2">
+            <ControlHint k={busy ? "common.busy" : "hitl.approve"} disabled={busy}><button disabled={busy} onClick={() => onDecide(true)} className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent hover:opacity-90 disabled:opacity-50">
+              Approve
+            </button></ControlHint>
+            <ControlHint k={busy ? "common.busy" : "hitl.deny"} disabled={busy}><button disabled={busy} onClick={() => onDecide(false)} className="rounded-lg border border-rule bg-surface px-4 py-2 text-sm font-medium hover:bg-surface-muted disabled:opacity-50">
+              Deny
+            </button></ControlHint>
+          </div>
+        ) : (
+          <p className="text-sm text-fg-muted">{decided ? "Approved" : "Denied"} — the agents continued from here.</p>
+        )}
+      </div>
     </div>
   );
 }

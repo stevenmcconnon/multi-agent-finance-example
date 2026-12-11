@@ -52,6 +52,7 @@ export const CloseEntry = z.object({
   finding: z.object({ id: z.string(), kind: z.string(), evidence: z.record(z.string(), z.unknown()).default({}) }).optional(),
   balances: z.array(Balance).default([]),
   from_earlier_closes: EarlierForEntry.optional(),
+  rejection_note: z.string().optional(), // on a final report, only for an entry the approver rejected (redacted by the server)
 });
 export type CloseEntry = z.infer<typeof CloseEntry>;
 
@@ -103,10 +104,30 @@ export type WorthALook = z.infer<typeof WorthALook>;
 export const BooksSource = z.object({ kind: z.enum(["demo", "generated"]), seed: z.string().nullable().default(null), note: z.string().default("") });
 export type BooksSource = z.infer<typeof BooksSource>;
 
+// A month's latest close, as the periods list reports it. Absent on an older API; an unknown state is dropped, not fatal.
+export const PeriodState = z.enum(["not_started", "awaiting_approval", "open", "closed"]);
+export type PeriodState = z.infer<typeof PeriodState>;
+
 // GET /close/periods: the entities and months the API can close, and the range of months it can generate. null = cannot generate.
+// Each month may carry its latest close (state, thread_id, who prepared and decided it); a generated month has source "generated".
 export const PeriodMenu = z.object({
   entities: z.array(
-    z.object({ entity: z.string(), periods: z.array(z.object({ period: z.string(), label: z.string(), source: z.string(), note: z.string().default("") })) }),
+    z.object({
+      entity: z.string(),
+      name: z.string().optional(), // display name
+      periods: z.array(
+        z.object({
+          period: z.string(),
+          label: z.string(),
+          source: z.string(),
+          note: z.string().default(""),
+          state: PeriodState.optional().catch(undefined),
+          thread_id: z.string().nullable().optional(),
+          prepared_by: z.string().nullable().optional(),
+          decided_by: z.string().nullable().optional(),
+        }),
+      ),
+    }),
   ),
   generate: z.object({ from: z.string(), to: z.string() }).nullable().default(null),
 });
@@ -150,6 +171,7 @@ export const CloseReport = z.object({
   commentary: z.array(Commentary).default([]),
   entries: z.array(CloseEntry),
   posted_earlier: z.array(CloseEntry).default([]), // always present on a final report; shown read-only
+  decided_by: z.string().nullable().optional(), // who decided the package; absent on an older API
   posted: z.array(z.object({ id: z.string(), ok: z.boolean(), error: z.string().nullable().optional() })),
   accounts: z.record(z.string(), z.string()).default({}),
   unadjusted_trial_balance: z.record(z.string(), Cents).default({}),

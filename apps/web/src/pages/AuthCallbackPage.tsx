@@ -11,7 +11,7 @@ export default function AuthCallbackPage() {
     finishLogin(new URLSearchParams(window.location.search)).then(
       (idToken) => {
         setToken(idToken);
-        navigate("/chat", { replace: true });
+        navigate("/home", { replace: true });
       },
       (e) => setError(errorMessage(e)),
     );

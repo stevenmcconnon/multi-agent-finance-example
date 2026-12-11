@@ -1,10 +1,11 @@
-// The entity and month pickers that start a close; typed text when the API has no menu. It holds no state and does not validate: the page does.
+// The centre panel before a close exists: the chosen month, what preparing it does, and "Run the close"; a month picker when
+// generating one, typed text when the API has no menu. It holds no state and does not validate: the page does.
 import { ControlHint, TermHint, TERM } from "@/components/Hint";
+import Icon from "@/components/Icon";
+import { periodBadge } from "@/lib/closeGate";
 import type { PeriodMenu } from "@/lib/schemas";
 import { labelFor } from "@/lib/periods";
-import { FIELD, FOCUS } from "./styles";
-
-const GENERATE = "__generate";
+import { BUTTON, EYEBROW, FIELD } from "./styles";
 
 type Props = {
   menu: PeriodMenu | null | undefined;
@@ -14,62 +15,62 @@ type Props = {
   busy: string;
   setEntity: (v: string) => void;
   setPeriod: (v: string) => void;
-  setCustom: (v: boolean) => void;
   onSubmit: (e: React.FormEvent) => void;
 };
 
-export default function CloseStartForm({ menu, entity, period, custom, busy, setEntity, setPeriod, setCustom, onSubmit }: Props) {
+const STEPS = ["Match the books to the bank statement and payables", "Draft the journal entries and explain large changes", "An approver decides: nothing posts before that"];
+
+export default function CloseStartForm({ menu, entity, period, custom, busy, setEntity, setPeriod, onSubmit }: Props) {
   const wait = !!busy || menu === undefined;
-  const periods = menu?.entities.find((e) => e.entity === entity)?.periods ?? [];
-  const note = custom ? "" : periods.find((p) => p.period === period)?.note;
-  const label = (text: string, k: "close.entity" | "close.period") => <TermHint k={k} className={TERM}>{text}</TermHint>;
+  const ent = menu?.entities.find((e) => e.entity === entity);
+  const month = custom ? undefined : ent?.periods.find((p) => p.period === period);
+  const title = custom ? "Generate a month" : labelFor(month, period);
+  const existing = !!month?.thread_id; // the month already has a close: the button opens it
+  const state = periodBadge(month?.state)?.label.toLowerCase() ?? "not started";
   return (
-    <form onSubmit={onSubmit} className="flex flex-wrap items-start gap-2 text-sm">
-      {menu === undefined ? (
-        <p className="min-w-0 flex-1 basis-full py-1.5 text-neutral-600 dark:text-neutral-400">Loading the entities and months…</p>
-      ) : menu === null ? (
-        <>
-          <label className="min-w-0 flex-1 basis-32">
-            {label("Entity", "close.entity")}
+    <form onSubmit={onSubmit} aria-label="Start a close" className="space-y-5 rounded-card border border-rule bg-surface p-5 shadow-card sm:p-6">
+      <div className="space-y-1">
+        <p className={EYEBROW}>{ent?.name || entity || "Month-end close"} · {state}</p>
+        <h1 className="text-2xl font-semibold tracking-tight">{menu === null ? "Prepare a close" : title}</h1>
+        {month?.note && <p className="max-w-[60ch] text-sm text-fg-muted">{month.note}</p>}
+      </div>
+
+      {menu === undefined && <p className="text-sm text-fg-muted">Loading the entities and months…</p>}
+      {menu === null && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-sm">
+            <TermHint k="close.entity" className={TERM}>Entity</TermHint>
             <input value={entity} onChange={(e) => setEntity(e.target.value)} maxLength={64} className={FIELD} />
           </label>
-          <label className="min-w-0 basis-40">
-            {label("Period (year-month)", "close.period")}
+          <label className="block text-sm">
+            <TermHint k="close.period" className={TERM}>Period (year-month)</TermHint>
             <input value={period} onChange={(e) => setPeriod(e.target.value)} placeholder="2026-11" inputMode="numeric" className={FIELD} />
           </label>
-        </>
-      ) : (
-        <>
-          <label className="min-w-0 flex-1 basis-32">
-            {label("Entity", "close.entity")}
-            <select value={entity} onChange={(e) => setEntity(e.target.value)} className={FIELD}>
-              {menu.entities.map((e) => <option key={e.entity} value={e.entity}>{e.entity}</option>)}
-            </select>
-          </label>
-          <div className="min-w-0 flex-1 basis-56">
-            <label className="block">
-              {label("Period", "close.period")}
-              <select value={custom ? GENERATE : period} onChange={(e) => (e.target.value === GENERATE ? setCustom(true) : (setCustom(false), setPeriod(e.target.value)))} className={FIELD}>
-                {periods.map((p) => <option key={p.period} value={p.period}>{labelFor(p, p.period)}</option>)}
-                {menu.generate && <option value={GENERATE}>Generate another month…</option>}
-              </select>
-            </label>
-            {note && <p className="mt-1 break-words text-xs text-neutral-600 dark:text-neutral-400">{note}</p>}
-            {custom && menu.generate && (
-              <div className="mt-2 space-y-1">
-                <label className="block">
-                  <TermHint k="close.generate" className={TERM}>Month to generate</TermHint>
-                  <input type="month" value={period} min={menu.generate.from} max={menu.generate.to} onChange={(e) => setPeriod(e.target.value)} className={FIELD} />
-                </label>
-                <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">Synthetic books, generated from a fixed seed: the same month always gives the same books.</p>
-              </div>
-            )}
-          </div>
-        </>
+        </div>
       )}
-      <ControlHint k={wait ? "common.busy" : "close.run"} disabled={wait} className="mt-5">
-        <button disabled={wait} className={`rounded bg-blue-700 px-4 py-1.5 font-medium text-white hover:bg-blue-800 disabled:opacity-50 ${FOCUS}`}>
-          {busy === "running" ? "Preparing…" : "Run the close"}
+      {custom && menu?.generate && (
+        <div className="max-w-sm space-y-1.5">
+          <label className="block text-sm">
+            <TermHint k="close.generate" className={TERM}>Month to generate</TermHint>
+            <input type="month" value={period} min={menu.generate.from} max={menu.generate.to} onChange={(e) => setPeriod(e.target.value)} className={FIELD} />
+          </label>
+          <p className="flex gap-1.5 text-xs text-fg-muted"><Icon name="info" className="h-3.5 w-3.5" />Synthetic books, generated from a fixed seed: the same month always gives the same books.</p>
+        </div>
+      )}
+
+      <ol className="grid gap-2 text-sm sm:grid-cols-3">
+        {STEPS.map((s, i) => (
+          <li key={s} className="flex gap-2 rounded-lg bg-surface-muted p-3">
+            <span aria-hidden className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface text-xs font-semibold tabular text-fg-muted ring-1 ring-rule">{i + 1}</span>
+            <span className="text-fg-muted">{s}</span>
+          </li>
+        ))}
+      </ol>
+
+      <ControlHint k={wait ? "common.busy" : "close.run"} disabled={wait}>
+        <button disabled={wait} className={BUTTON.primary}>
+          {busy === "running" ? "Preparing…" : existing ? "Open the close" : "Run the close"}
+          <Icon name="arrow" className="h-4 w-4" />
         </button>
       </ControlHint>
     </form>

@@ -1,53 +1,55 @@
-// The "Still unexplained" and "Worth a look" sections of a package under review. Display only: the model's ranking is a suggestion, not a verdict.
+// The "Still unexplained" and "Worth a look" parts of a package under review. Display only: the model's ranking is a
+// suggestion, not a verdict; how it was scored is in the engineering drawer.
 import { accountLabel, SUGGESTION, varianceSource, worthSource, type Source } from "@/lib/closeSources";
 import { ControlHint } from "@/components/Hint";
+import Icon from "@/components/Icon";
+import { useEngineering } from "@/lib/engineering";
 import DrCr from "./DrCr";
 import type { ClosePackage } from "@/lib/schemas";
 import { Time } from "./Remembered";
 import Section from "./Section";
-import { CARD, FOCUS } from "./styles";
+import { FIGURE } from "./styles";
+
+const LIST = "divide-y divide-rule overflow-hidden rounded-card border border-rule bg-surface text-sm shadow-card";
 
 export default function ReviewExtras({ pkg, onShow }: { pkg: ClosePackage; onShow: (s: Source, el: HTMLElement) => void }) {
+  const engineering = useEngineering();
   const look = pkg.review.worth_a_look;
   const variances = pkg.review.remaining_variances;
   return (
     <>
       {variances.length > 0 && (
-        <Section title="Still unexplained" count={variances.length} empty="">
-          <ul className="space-y-1 text-sm">
+        <Section title="Still unexplained" count={variances.length} empty="" lead="Changes from last month large enough to need a written reason. A person writes these.">
+          <ul className={LIST}>
             {variances.map((v) => (
-              <li key={v.account} className="break-words">
-                {accountLabel(v.account, pkg.accounts)}:{" "}
-                <ControlHint k="figure.open"><button onClick={(e) => onShow(varianceSource(v), e.currentTarget)} className={`rounded font-mono underline decoration-dotted ${FOCUS}`}>
-                  <DrCr cents={v.change_cents} />
-                </button></ControlHint>{" "}
-                change against last month
+              <li key={v.account} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
+                <span className="min-w-0 flex-1 basis-48 font-medium">{accountLabel(v.account, pkg.accounts)}</span>
+                <span className="text-fg-muted">
+                  <ControlHint k="figure.open"><button onClick={(e) => onShow(varianceSource(v), e.currentTarget)} className={`font-semibold tabular text-fg ${FIGURE}`}>
+                    <DrCr cents={v.change_cents} />
+                  </button></ControlHint>{" "}
+                  change{typeof v.change_pct === "number" ? ` (${v.change_pct > 0 ? "+" : ""}${v.change_pct.toFixed(1)}%)` : ""} against last month
+                </span>
               </li>
             ))}
           </ul>
         </Section>
       )}
       {look && (
-        <Section title="Worth a look" count={look.items.length} empty={look.note || "Nothing stood out."}>
-          <p className="text-sm text-neutral-700 dark:text-neutral-300">{SUGGESTION}</p>
-          <ul className="space-y-2">
+        <Section title="Worth a look" count={look.items.length} empty={look.note || "Nothing stood out."} lead={<span className="inline-flex items-center gap-1.5"><Icon name="info" className="h-3.5 w-3.5 text-info" />{SUGGESTION}</span>}>
+          <ul className={LIST}>
             {look.items.map((i) => (
-              <li key={`${i.account}-${i.date}-${i.amount_cents}`} className={CARD}>
-                <p className="break-words">
-                  {accountLabel(i.account, pkg.accounts)} · <Time iso={i.date} /> ·{" "}
-                  <ControlHint k="figure.open"><button onClick={(e) => onShow(worthSource(i, look.scorer), e.currentTarget)} className={`rounded font-mono underline decoration-dotted ${FOCUS}`}>
-                    <DrCr cents={i.amount_cents} />
-                  </button></ControlHint>
-                </p>
-                <ul className="ml-4 list-disc break-words">{i.attention.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+              <li key={`${i.account}-${i.date}-${i.amount_cents}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3">
+                <span className="min-w-0 flex-1 basis-48">
+                  <span className="font-medium">{accountLabel(i.account, pkg.accounts)}</span>
+                  <span className="text-fg-muted"> · <Time iso={i.date} /> · {i.attention.reasons.join("; ")}</span>
+                </span>
+                <ControlHint k="figure.open"><button onClick={(e) => onShow(worthSource(i, engineering ? look.scorer : null), e.currentTarget)} className={`font-semibold tabular ${FIGURE}`}>
+                  <DrCr cents={i.amount_cents} />
+                </button></ControlHint>
               </li>
             ))}
           </ul>
-          {look.scorer && (
-            <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
-              Scored by {look.scorer.name}, fitted on {look.scorer.history_lines} lines of history: {look.scorer.history_source}.
-            </p>
-          )}
         </Section>
       )}
     </>

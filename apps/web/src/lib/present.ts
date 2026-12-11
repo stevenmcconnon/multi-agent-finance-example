@@ -70,3 +70,88 @@ const BY_REASON: Record<string, Outcome> = {
 export function answerOutcome(reason: string | null | undefined, abstained: boolean): Outcome {
   return (reason ? BY_REASON[reason] : undefined) ?? (abstained ? none("") : ANSWERED);
 }
+
+/** The answer text split at its citation markers: "[2]" becomes the number 2 when a second source exists, else stays text. */
+export function splitCitations(text: string, count: number): Array<string | number> {
+  const parts: Array<string | number> = [];
+  let last = 0;
+  for (const m of text.matchAll(/\[(\d+)\]/g)) {
+    const n = Number(m[1]);
+    if (n < 1 || n > count) continue;
+    if (m.index > last) parts.push(text.slice(last, m.index));
+    parts.push(n);
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
+
+/** "AAPL 10-K filed 2026-11-03" reads as a name and a date; a title with no filing date stays whole. */
+export function filingTitle(title: string): { name: string; filed: string } {
+  const m = /^(.*?)\s*filed (\d{4}-\d{2}-\d{2})\s*$/.exec(title);
+  return m ? { name: m[1], filed: readableDate(m[2]) } : { name: title, filed: "" };
+}
+
+/** "2026-11-03" (or a full timestamp) as "Nov 3, 2026"; "" when it is not a date. */
+export function readableDate(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!m) return "";
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+export type TrustTone = "good" | "warn" | "bad";
+/** The plain-words line under an answer, instead of a meter and a verifier report. */
+export function trustLine(sources: number, confidence: number, grounded: boolean | undefined): { tone: TrustTone; text: string } {
+  const level = confidence >= 0.8 ? "high" : confidence >= 0.5 ? "medium" : "low";
+  if (grounded === false) return { tone: "bad", text: "Some claims could not be matched to a source" };
+  const checked = sources ? `Checked against ${sources} source${sources === 1 ? "" : "s"}` : "No sources cited";
+  return { tone: !sources || level === "low" ? "warn" : level === "high" ? "good" : "warn", text: `${checked} · ${level} confidence` };
+}
+
+/** What a person can do after a non-answer, by Answer.reason. */
+const NEXT_STEP: Record<string, string> = {
+  no_relevant_evidence: "Try a question about a filing on your Documents list, or name the company and the year.",
+  out_of_scope: "Ask about a company filing: a reported figure, a described risk or a board change.",
+  not_grounded: "Try a narrower question, such as one figure for one year.",
+  policy_denied: "Your role cannot read what this needs. Someone with access to these filings can ask it.",
+  model_declined: "Rephrase the question and ask again.",
+  action_denied: "Nothing was changed. Ask again if you want to request it once more.",
+  action_forbidden: "Only an operations admin can request this action.",
+  action_failed: "Nothing was changed. Try again in a moment.",
+};
+export const nextStep = (reason: string | null | undefined) => (reason && NEXT_STEP[reason]) || "Try rephrasing the question, or pick one of the examples.";
+
+// The five plain-words steps a turn shows while it runs. The index only moves forward.
+export const PROGRESS_STEPS = ["Checking the question", "Checking permissions", "Looking up the filings", "Writing the answer", "Checking the answer"] as const;
+type StepEvent = { type: string; data?: unknown };
+/** Which of PROGRESS_STEPS a turn has reached, from the events streamed so far. */
+export function progressStep(events: StepEvent[]): number {
+  let step = 0;
+  for (const e of events) {
+    const d = (e.data ?? {}) as { node?: string; agent?: string; stage?: string };
+    const at =
+      e.type === "policy" || d.agent === "Guard" ? 1
+      : e.type === "retrieval" || e.type === "tool" || d.node === "act" || d.agent === "Researcher" ? 2
+      : e.type === "token" || d.node === "generate" || d.agent === "Writer" ? 3
+      : d.node === "verify" || d.agent === "Judge" || (e.type === "guardrail" && d.stage === "output") ? 4
+      : 0;
+    step = Math.max(step, at);
+  }
+  return step;
+}
+
+/** Any backend but the offline stand-in ("fake") calls real models; name the writing and the checking model. */
+export function modelsLabel(backend: string, models: Record<string, string>): { live: boolean; text: string } {
+  if (backend === "fake") return { live: false, text: "offline stub" };
+  const names = [models.generate, models.verify].filter(Boolean).map((id) => modelName(id!));
+  return { live: true, text: [...new Set(names)].join(" · ") || backend };
+}
+
+/** What each demo person does, in the words the home page and sign-in use (docs/CONTRACTS.md "Personas"). */
+export const PERSONA_CAN = {
+  alice: { does: "Prepares the close", reads: "Reads annual (10-K) and current (8-K) reports" },
+  bob: { does: "Read only", reads: "Reads current reports (8-K) only" },
+  carol: { does: "Approves the close and write actions", reads: "Reads no filings: separation of duties" },
+} as const;
+
+export const displayName = (userId: string) => userId.charAt(0).toUpperCase() + userId.slice(1);

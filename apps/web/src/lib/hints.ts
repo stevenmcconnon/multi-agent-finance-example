@@ -12,6 +12,10 @@ export const HINTS = {
   "nav.modelsStub": "No language model is called here. Fixed stand-in answers let the whole flow run without cloud credentials.",
   "nav.modelsBedrock": "Real Claude language models on Amazon Bedrock write the answers and check them.",
   "nav.signOut": "End this session on this device.",
+  "nav.home": "Start here: one click to the close, a question about a filing, or your documents.",
+  "nav.engineering": "Show how the agents work: traces, policy decisions, model names and run identifiers. Off shows only the results.",
+  "nav.modelsLive": "Real Claude language models write the answers and check them.",
+  "home.duties": "Separation of duties: one person prepares the entries, a different person with the approver role decides them.",
   "login.dev": "Demo only: pick a person to see what each one may read and do.",
 
   "common.busy": "Wait for the current step to finish.",
@@ -24,6 +28,8 @@ export const HINTS = {
   "chat.ask": "Send your question to the agent team.",
   "chat.askEmpty": "Type a question first.",
   "chat.examples": "Show or hide the example questions.",
+  "chat.example": "Ask this example question now.",
+  "chat.trace": "Open every step the agents took for this answer: who decided, the policy check, tool calls and timing.",
   "chat.policyAllow": "The access policy let this person run the request.",
   "chat.policyDeny": "The access policy refused this person's request, so nothing was read.",
 
@@ -81,6 +87,9 @@ export const HINTS = {
   "close.run": "Prepare the close: reconcile, draft entries, then ask an approver. Nothing posts until it is approved.",
   "close.startAnother": "Open a different entity or month. This close stays available from its link.",
   "books.synthetic": "These books were made up by the demo from a fixed seed. They are not a real company's records.",
+  "books.sample": "Sample books written for this demo, with planted exceptions. They are not a real company's records.",
+  "close.howPrepared": "Engineering view: which agent did what for this close, with ids, tool calls and models.",
+  "close.runAgain": "Prepare this month's close again. Entries that already posted stay posted.",
 
   "status.red": "Something stops this close: a failure or an item that blocks it.",
   "status.amber": "A person has to act before this close can finish.",
@@ -130,6 +139,7 @@ export const HINTS = {
   "result.posted": "This entry was written to the ledger.",
   "result.refused": "The ledger rejected this entry. The reason follows.",
   "result.notPosted": "Nobody approved this entry, so it stays a draft.",
+  "result.rejected": "The approver rejected this entry with the reason shown, so it stays a draft.",
   "result.carried": "Items the system cannot settle itself. A person must handle them.",
   "trial.zero": "A trial balance lists every account's balance. Debits and credits must cancel out to zero.",
   "trial.notZero": "Debits and credits do not cancel out, so something is wrong in the books.",
