@@ -1,7 +1,7 @@
 // The only door to the API: Bearer token from localStorage, every payload parsed with Zod.
 import { z } from "zod";
 import { STREAM_CLOSED, errorSentence } from "./present";
-import { Answer, Checkpoint, Config, Document, Principal, TokenResponse, TurnEvent } from "./schemas";
+import { Answer, Checkpoint, CloseOutcome, Config, Document, Principal, TokenResponse, TurnEvent } from "./schemas";
 import { sseFramer } from "./sse";
 
 export const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
@@ -132,6 +132,16 @@ export async function approve(
   });
   await streamEvents(res, onEvent);
 }
+
+// Money actions wait for the server: nothing here is optimistic.
+const postClose = async (path: string, body: unknown, what: string) =>
+  parse(CloseOutcome, await (await request(path, { method: "POST", body: JSON.stringify(body) })).json(), what);
+
+export const startClose = (entity: string, period: string) => postClose("/close", { entity, period }, "POST /close");
+export const getClose = (threadId: string) => getJson(CloseOutcome, `/close/${encodeURIComponent(threadId)}`, "GET /close");
+// The approver is the token's principal: the body has no field to name one.
+export const decideClose = (threadId: string, approved: string[], rejected: Record<string, string>) =>
+  postClose(`/close/${encodeURIComponent(threadId)}/decide`, { approved, rejected }, "POST /close decide");
 
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export type { Answer };

@@ -4,6 +4,7 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import Nav from "@/components/Nav";
 import AuthCallbackPage from "@/pages/AuthCallbackPage";
 import ChatPage from "@/pages/ChatPage";
+import ClosePage from "@/pages/ClosePage";
 import DocumentsPage from "@/pages/DocumentsPage";
 import LoginPage from "@/pages/LoginPage";
 import ReplayPage from "@/pages/ReplayPage";
@@ -17,6 +18,7 @@ createRoot(document.getElementById("root")!).render(
         <Routes>
           <Route path="/" element={<LoginPage />} />
           <Route path="/chat" element={<ChatPage />} />
+          <Route path="/close" element={<ClosePage />} />
           <Route path="/threads/:id" element={<ReplayPage />} />
           <Route path="/documents" element={<DocumentsPage />} />
           <Route path="/auth/callback" element={<AuthCallbackPage />} />

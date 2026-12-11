@@ -38,7 +38,7 @@ aws cloudfront create-invalidation --distribution-id <id> --paths "/index.html"
 | `VITE_COGNITO_DOMAIN`, `VITE_COGNITO_CLIENT_ID`, `VITE_REDIRECT_URI` | cognito mode only; redirect URI defaults to `<origin>/auth/callback` |
 
 Pages: `/` sign in · `/auth/callback` PKCE code exchange · `/chat` streamed, color-coded turn phases with
-guardrail status and human-in-the-loop (HITL) approve/deny · `/threads/:id` checkpoint replay · `/documents`
+guardrail status and human-in-the-loop (HITL) approve/deny · `/close` the controller's month-end approval screen (triage, journal entries, keyboard approve/reject, source panel; money in integer cents in `src/lib/money.ts`, decision rules in `src/lib/close.ts`) · `/threads/:id` checkpoint replay · `/documents`
 what the signed-in identity may read. `src/lib/schemas.ts` mirrors every `TurnEvent`, including the input and
 output `guardrail` events; `src/lib/timeline.ts` maps those events to the reader-facing phase cards.
 `src/lib/present.ts` owns the wording: model ids as names (the local stub reads "offline stub"), API errors as one

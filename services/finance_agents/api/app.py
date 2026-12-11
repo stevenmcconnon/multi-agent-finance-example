@@ -15,16 +15,18 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Path, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sse_starlette.sse import EventSourceResponse
 
 from .. import db
 from ..agent import graph
 from ..authz import audit
+from ..close import graph as close_graph
+from ..close.books import PERIOD_PATTERN
 from ..config import settings
 from ..contracts import ModelRole, Principal, TurnEvent
 from ..guardrails import check_input, check_output
@@ -247,3 +249,54 @@ async def thread_replay(thread_id: str, principal: Caller) -> list[dict]:
 @app.get("/documents")
 async def documents(principal: Caller, limit: Annotated[int, Query(ge=1, le=500)] = 50) -> list[dict]:
     return await db.fetch(DOCUMENTS_SQL, {**sql.acl_params(principal), "k": limit})
+
+
+# ---------- month-end close (docs/CLOSE.md): the controller's screen ----------
+_ID = r"^[A-Za-z0-9_-]+$"
+CloseThread = Annotated[str, Path(max_length=64, pattern=_ID)]
+CLOSE_NOT_FOUND = "close not found"  # the same body for an unknown thread and another organization's
+
+
+class CloseBody(BaseModel):
+    entity: str = Field(min_length=1, max_length=64, pattern=_ID)
+    period: str = Field(pattern=PERIOD_PATTERN)
+
+
+class DecideBody(BaseModel):
+    """No approver field, and extra fields are refused: the approver is always the bearer token's principal."""
+
+    model_config = ConfigDict(extra="forbid")
+    approved: list[Annotated[str, Field(max_length=80)]] = Field(default=[], max_length=100)
+    rejected: dict[Annotated[str, Field(max_length=80)], Annotated[str, Field(min_length=1, max_length=500)]] = Field(
+        default={}, max_length=100
+    )
+
+
+@app.post("/close", dependencies=[Depends(rate_limited)])
+async def close_start(body: CloseBody, principal: Caller) -> dict[str, Any]:
+    return await close_graph.start_close(principal, body.entity, body.period, f"close-{uuid.uuid4().hex}")
+
+
+@app.get("/close/{thread_id}")
+async def close_status(thread_id: CloseThread, principal: Caller) -> dict[str, Any]:
+    try:
+        out = await close_graph.status(principal, thread_id)
+    except PermissionError:
+        raise HTTPException(404, CLOSE_NOT_FOUND) from None
+    if out["status"] == "unknown":
+        raise HTTPException(404, CLOSE_NOT_FOUND)
+    return out
+
+
+@app.post("/close/{thread_id}/decide", dependencies=[Depends(rate_limited)])
+async def close_decide(thread_id: CloseThread, body: DecideBody, principal: Caller) -> dict[str, Any]:
+    try:
+        out = await close_graph.decide(principal, thread_id, body.approved, body.rejected)
+    except PermissionError:
+        raise HTTPException(404, CLOSE_NOT_FOUND) from None
+    except LookupError as exc:
+        raise HTTPException(409, str(exc)) from None
+    await audit.record(
+        "hitl", principal, {"close": thread_id, "approved": body.approved, "rejected": list(body.rejected)}, thread_id
+    )
+    return out

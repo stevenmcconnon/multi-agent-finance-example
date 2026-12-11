@@ -64,6 +64,7 @@ export default function Nav() {
           Multi-Agent RAG Finance Assistant
         </Link>
         {me && link("/chat", "Chat")}
+        {me && link("/close", "Close")}
         {me && link("/documents", "Documents")}
         <span className="ml-auto flex flex-wrap items-center gap-2 text-neutral-600 dark:text-neutral-400">
           {me ? (
