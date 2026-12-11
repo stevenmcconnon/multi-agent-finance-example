@@ -28,7 +28,8 @@ an empty decision.
 The preparer still cannot approve it (the ledger refuses), and the model writes none of it: the lines come from
 `checks.closing_entry_lines`. Nothing here runs in a month that is not the fiscal year-end.
 
-Worked example (tests/test_close_year_end.py `test_closing_amount_includes_the_unposted_invoice_only_after_it_posts`).
+Worked example (tests/test_close_year_end_workflow.py,
+`test_closing_amount_includes_the_unposted_invoice_only_after_it_posts`).
 December's books are static and lack an invoice INV-881 for $2,400.00 from a vendor (expense account 6200, $1,500.00
 already booked in the static books). Run 1: the checks find the invoice, the Preparer drafts one entry for it, the
 controller approves it, the ledger posts it. Run 2: the static books still lack the invoice, so the checks find it

@@ -35,7 +35,18 @@ class BodyTooLarge(Exception):
 
 class BodyLimitMiddleware:
     """413 when the request body is over `limit` bytes: by `Content-Length` before any byte is read, and by a running
-    count while reading, so a chunked body without a length cannot get past it."""
+    count while reading, so a chunked body without a length cannot get past it.
+
+    One request:
+      1. a declared `Content-Length` over the limit, or not a number, is refused before the application is called and
+         before a byte of body is read;
+      2. otherwise the application gets a `receive` that counts bytes as it hands them over (a chunked body has no
+         length to check up front, and a client may declare a small one and send more);
+      3. the chunk that takes the count over the limit writes the 413 from inside that wrapper and raises
+         `BodyTooLarge`, because a framework reading the body would turn the exception into a 400 before this class
+         could answer; `send` is then muted so the application's own response cannot follow the 413 on the wire.
+    If the application had already started its response, the 413 is not written (the status is on the wire) and the
+    exception ends the request."""
 
     def __init__(self, app: ASGIApp, limit: int = MAX_BODY_BYTES) -> None:
         self.app, self.limit = app, limit

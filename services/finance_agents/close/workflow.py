@@ -114,6 +114,7 @@ async def prepare(inp: CloseInput) -> dict[str, Any]:
     """Run the graph to its approval interrupt (or to a terminal status). The thread id is the workflow id."""
     who = _principal(inp.preparer_id, inp.org_id)
     # checkpointer: the worker's in-process MemorySaver (no worker calls startup()); table in close/wiring.py
+    # what a start does with a thread that already exists: the `start_close` state table in close/service.py
     return await service.start_close(who, inp.entity, inp.period, workflow_id(inp.org_id, inp.entity, inp.period))
 
 

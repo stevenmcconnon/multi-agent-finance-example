@@ -75,6 +75,7 @@ class Worker:
         self.queue, self.max_receives, self.backoff_base = queue, max_receives, backoff_base
         self.handler_timeout, self.wait_seconds = handler_timeout, wait_seconds
         # checkpointer: this process's MemorySaver (events/cli.py never calls startup()); table in close/wiring.py
+        # what a start does with a thread that already exists: the `start_close` state table in close/service.py
         self.start: Starter = start or service.start_close
         # shortcut: a process-local ledger and log; two workers would each hold their own. Upgrade to a conditional
         # write in a shared table before running more than one worker (ADR 0014).

@@ -142,6 +142,8 @@ def _base_month(rng: random.Random, year: int, month: int) -> _Base:
 
 
 def _month(org: str, entity: str, period: str) -> tuple[Books, list[str]]:
+    # One generator, one stream: reordering any random draw below changes every later generated value, and so the
+    # fixtures and tests that pin them (tests/test_close_generated_months.py); add a draw at the end, never in between.
     rng = random.Random(int(seed_for(org, entity, period), 16))
     year, month = int(period[:4]), int(period[5:7])
     last = calendar.monthrange(year, month)[1]

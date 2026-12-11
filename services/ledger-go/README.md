@@ -41,6 +41,14 @@ Go's plain-text 404 or 405.
 
   In production: the ledger holds the balances and refuses to close the year while any income or expense balance is non-zero.
   In this demo: the rule is shape and order, not a balance proof, because the ledger holds postings but not opening balances (the period's trial balance lives in the Python books), so it cannot check that a closing entry clears an account or posts the right amount to retained earnings. The ledger's own chart decides the account type, never the caller. A closed period refuses new entries, and retries of stored ones stay safe.
+  What the rule proves and what it cannot, for revenue account 4000 and three posted entries in this order:
+  1. a sale credits 4000 for $3,000.00 (ordinary source): 4000 is listed as not closed;
+  2. an entry sourced `year_end_closing:` debits 4000 $1,000.00 and credits 3100 $1,000.00 (a valid shape): 4000 is no
+     longer listed, though $2,000.00 is still on the account;
+  3. an adjusting entry credits 4000 for $500.00: 4000 is listed again, because a later posting reopens it.
+  The rule proves order (a closing-source entry was the last to touch the account) and shape (no other account type).
+  It cannot prove the balance is zero: after entry 2 it passes with $2,000.00 still there, so the books and the close
+  tool, not this rule, must show the amounts. The same example is in the docstring of `close/ledger.py`.
 - This order matches the Python in-memory ledger (`services/finance_agents/close/ledger.py`, class `MemoryLedger`).
 
 ## Token rules

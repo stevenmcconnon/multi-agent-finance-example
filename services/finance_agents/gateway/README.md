@@ -39,7 +39,7 @@ In this demo: two tiers, because `config.py` holds two model ids.
 
 - Only this folder imports `boto3` for chat models. Embedding and rerank calls to Bedrock live in `retrieval/embed.py` and `retrieval/rerank.py` and are named in the allowlist of `test_boto3_only_behind_the_doors` (`tests/test_architecture.py`).
 - The model proposes tool calls; it never runs them. The harness decides.
-- Tool planning is tested offline for both adapters in `tests/test_gateway.py`.
+- Tool planning is tested offline for both adapters in `tests/test_gateway_offline.py` and `tests/test_gateway_bedrock.py`.
 - Every model call is recorded through `observability/usage.py` (tokens, latency, outcome); the offline stub's counts are estimates and say so.
 - The Judge is a second model role, so a draft is checked by a separate call.
 - `guardrailConfig` is present only when `BEDROCK_GUARDRAIL_ID` is configured; the adapter is tested with a stubbed Bedrock client.

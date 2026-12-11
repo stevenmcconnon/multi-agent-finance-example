@@ -95,7 +95,7 @@ for a long time.
   is for.
 - Assignment is by pair, so the sample that counts is the number of pairs, not runs. The report states a minimum of 30
   pairs per version before it will call a difference distinguishable, and says so when it is not met.
-- Proven by `tests/test_close_versions.py`, `evals/close/test_cohorts.py` and `evals/close/test_replay.py`.
+- Proven by `tests/test_close_versions.py`, `tests/test_close_runlog.py`, `evals/close/test_cohorts.py` and `evals/close/test_replay.py`.
 
 ## What is simulated
 

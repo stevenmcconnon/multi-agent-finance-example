@@ -131,6 +131,7 @@ async def plan(state: TurnState) -> dict[str, Any]:
         refused := Researcher(_reg(), Approver()).door_calls(state["question"], offered)
     ):
         # The door refuses, never the menu: the request still reaches run_tool, whose Cedar check says no.
+        # Worked example (hidden menu -> Cedar refusal): filing_assistant/agents/actions.py.
         calls = refused
         roles = principal_of(state).roles
         events.append(

@@ -1,197 +1,28 @@
-"""The year-end closing entry (close/year_end.py, close/checks.py, docs/CLOSE.md section 18).
+"""Year-end close through the two-run graph: adjusting entries first, then the closing entry, then nothing posts."""
 
-The answer keys are written by hand from the pinned books, not copied from a run. Clean December, in cents:
-  revenue 4000      -3,000,000   (a credit)
-  rent 6000            400,000
-  software 6100        810,000
-  professional 6200    150,000
-  expenses            1,360,000  ->  net result 3,000,000 - 1,360,000 = 1,640,000 profit.
-The closing entry debits revenue 3,000,000 and credits each expense, then credits retained earnings 1,640,000.
-"""
-
+# ruff: noqa: F401, F811  (the autouse fixture is imported)
 from __future__ import annotations
 
-import random
-import sys
-import uuid
-from pathlib import Path
-from uuid import UUID
-
 import pytest
+from close_year_end_helpers import (
+    ALICE,
+    BLOCKER,
+    CAROL,
+    DANA,
+    ELAPSED,
+    INVOICE,
+    PERIOD,
+    RE,
+    approve_all,
+    december,
+    lines,
+    reset_graph,
+    run,
+    wire,
+)
 from finance_agents.close import books as bk
-from finance_agents.close import checks, service, wiring
+from finance_agents.close import checks, service
 from finance_agents.close.ledger import LedgerError, MemoryLedger
-from finance_agents.close.tools import ClosePeriodTool, SubledgerTieoutTool, close_registry, demo_source
-from finance_agents.contracts import Principal, ToolCall
-from finance_agents.gateway import FakeGateway
-from langgraph.checkpoint.memory import MemorySaver
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evals" / "close"))  # the scenario builders live there
-import close_books  # noqa: E402
-
-ORG = UUID("00000000-0000-0000-0000-000000000001")
-ALICE = Principal(user_id="alice", org_id=ORG, org_slug="acme", groups=["finance", "analysts"], roles=["analyst"])
-CAROL = Principal(user_id="carol", org_id=ORG, org_slug="acme", groups=[], roles=["admin"])
-DANA = Principal(
-    user_id="dana", org_id=ORG, org_slug="acme", groups=["finance"], roles=["admin"]
-)  # may prepare and post
-PERIOD = "2026-12"
-RE = bk.RETAINED_EARNINGS
-
-
-def december(*mutations: tuple) -> bk.Books:
-    """The clean pinned month, moved to December, with named mutations applied."""
-    b = close_books.clean_month()
-    close_books.set_year_end(b, month=12, period=PERIOD)
-    for fn, kwargs in mutations:
-        fn(b, **kwargs)
-    return b
-
-
-INVOICE = (
-    close_books.add_unposted_invoice,
-    dict(number="INV-881", vendor="Dunn & Co", cents=240_000, expense_account="6200"),
-)
-ELAPSED = (
-    close_books.add_prepaid_item,
-    dict(memo="Harbor Print service contract", cents=120_000, expense_account="6200", service_end="2026-12-31"),
-)
-BLOCKER = (close_books.shift_bank_opening, dict(cents=5_000))
-
-
-def lines(entry: dict) -> list[tuple[str, int, int]]:
-    return sorted((x["account"], x["debit_cents"], x["credit_cents"]) for x in entry["lines"])
-
-
-# ---------- the arithmetic ----------
-def test_closing_entry_for_clean_december():
-    got = checks.closing_entry_lines(december().trial_balance)
-    assert sorted((x.account, x.debit_cents, x.credit_cents) for x in got) == [
-        ("3100", 0, 1_640_000),
-        ("4000", 3_000_000, 0),
-        ("6000", 0, 400_000),
-        ("6100", 0, 810_000),
-        ("6200", 0, 150_000),
-    ]
-
-
-def test_a_loss_debits_retained_earnings():
-    # revenue 1,000 credit, expenses 3,000 debit: the year lost 2,000
-    tb = {"4000": -100_000, "6000": 300_000, "1000": -200_000}
-    got = {x.account: (x.debit_cents, x.credit_cents) for x in checks.closing_entry_lines(tb)}
-    assert got == {"4000": (100_000, 0), "6000": (0, 300_000), RE: (200_000, 0)}
-
-
-def test_nothing_to_close_is_no_entry():
-    assert checks.closing_entry_lines({"1000": 5, "2000": -5}) == []
-    assert checks.closing_entry_lines({"4000": -100, "6000": 100}) != []  # a break-even year still clears its accounts
-    assert [x.account for x in checks.closing_entry_lines({"4000": -100, "6000": 100})] == ["4000", "6000"]
-
-
-def test_closing_entry_balances_and_zeroes_the_income_statement_for_any_books():
-    rng = random.Random(7)
-    for _ in range(200):
-        tb = {
-            a: rng.randint(-5_000_000, 5_000_000)
-            for a in ("1000", "2000", "3000", "4000", "4100", "6000", "6100", "6900")
-        }
-        entry = checks.JournalEntry(
-            id="x", entity="e", period=PERIOD, memo="m", source="s", lines=checks.closing_entry_lines(tb)
-        )
-        if entry.lines:
-            assert sum(x.debit_cents for x in entry.lines) == sum(x.credit_cents for x in entry.lines)
-            assert not checks.income_statement_balances(checks.apply_entries(tb, [entry]))
-            assert sum(checks.apply_entries(tb, [entry]).values()) == sum(
-                tb.values()
-            )  # the whole trial balance is unmoved
-
-
-def test_account_types_follow_the_chart_numbering():
-    assert [bk.account_type(a) for a in ("1000", "2000", "3100", "4000", "6900")] == [
-        "asset",
-        "liability",
-        "equity",
-        "revenue",
-        "expense",
-    ]
-
-
-def test_elapsed_prepaids():
-    def item(end: str, cents: int = 100) -> bk.PrepaidItem:
-        return bk.PrepaidItem(
-            memo=end, remaining_cents=cents, expense_account="6200", service_end=bk.dt.date.fromisoformat(end)
-        )
-
-    schedule = [item("2026-12-31"), item("2026-12-01"), item("2026-01-31"), item("2027-01-01"), item("2026-12-31", 0)]
-    assert [i.memo for i in checks.elapsed_prepaids(schedule, PERIOD)] == ["2026-12-31", "2026-12-01", "2026-01-31"]
-
-
-# ---------- the tools ----------
-async def test_tieout_lists_elapsed_prepaids_only_at_a_year_end():
-    books = december(ELAPSED)
-    out = await SubledgerTieoutTool(lambda *_: books).run(
-        ALICE, ToolCall(tool="subledger_tieout", arguments={"entity": "acme-us", "period": PERIOD})
-    )
-    assert [i["memo"] for i in out.output["elapsed_prepaids"]] == ["Harbor Print service contract"]
-    books.fiscal_year_end_month = 11  # December is an ordinary month for an entity whose year ends in November
-    out = await SubledgerTieoutTool(lambda *_: books).run(
-        ALICE, ToolCall(tool="subledger_tieout", arguments={"entity": "acme-us", "period": PERIOD})
-    )
-    assert out.output["elapsed_prepaids"] == []
-
-
-async def test_year_cannot_close_until_the_closing_entry_is_posted_and_then_nothing_posts_to_it():
-    books, ledger = december(), MemoryLedger()
-    tool = ClosePeriodTool(ledger, lambda *_: books)
-    args = {"entity": "acme-us", "period": PERIOD}
-    refused = await tool.run(CAROL, ToolCall(tool="close_period", arguments=args))
-    assert (refused.ok, refused.error) == (False, "year_end_closing_required")
-    lines_ = checks.closing_entry_lines(books.trial_balance)
-    entry = checks.JournalEntry(
-        id="je_close", entity="acme-us", period=PERIOD, memo="close", source="year_end_closing:2026-12", lines=lines_
-    )
-    await ledger.draft(ALICE, "agent:preparer", entry)
-    still = await tool.run(CAROL, ToolCall(tool="close_period", arguments=args))
-    assert still.error == "year_end_closing_required"  # drafted is not posted
-    await ledger.post(CAROL, "agent:controller-desk", "je_close")
-    assert (await tool.run(CAROL, ToolCall(tool="close_period", arguments=args))).ok
-    late = entry.model_copy(update={"id": "je_late", "source": "late"})
-    with pytest.raises(LedgerError) as err:
-        await ledger.draft(ALICE, "agent:preparer", late)
-    assert err.value.code == "period_closed"
-
-
-async def test_a_month_that_is_not_the_year_end_closes_as_before():
-    ledger = MemoryLedger()
-    out = await ClosePeriodTool(ledger, demo_source).run(
-        CAROL, ToolCall(tool="close_period", arguments={"entity": "acme-us", "period": "2026-11"})
-    )
-    assert out.ok
-
-
-# ---------- the close, end to end ----------
-def wire(books: bk.Books, ledger: MemoryLedger) -> None:
-    source = lambda _p, _e, _per: books.model_copy(deep=True)  # noqa: E731 a fresh copy per read
-    wiring.configure(
-        gateway=FakeGateway(),
-        registry=close_registry(books=source, ledger=ledger),
-        checkpointer=MemorySaver(),
-        books=source,
-    )
-
-
-@pytest.fixture(autouse=True)
-def reset_graph():
-    yield
-    wiring.configure()
-
-
-async def run(who: Principal = ALICE) -> dict:
-    return await service.start_close(who, "acme-us", PERIOD, f"ye-{uuid.uuid4()}")
-
-
-async def approve_all(thread_out: dict, approver: Principal = CAROL) -> dict:
-    return await service.decide(approver, thread_out["thread_id"], [e["id"] for e in thread_out["package"]["entries"]])
 
 
 async def test_run_one_posts_the_adjusting_entry_and_leaves_the_year_open():

@@ -1,54 +1,20 @@
-"""Agent versions as cohort experiments (close/versions.py) and the run log (close/runlog.py), offline."""
+"""Agent versions as cohort experiments (close/versions.py): selection, assignment, clearance and pinning, offline."""
 
+# ruff: noqa: F401, F811  (the autouse fixture is imported)
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
-from uuid import UUID
 
 import pytest
-from finance_agents.close import CLOSE_AGENT_VERSION, anomaly, cli, graph, runlog, service, versions, wiring
+from close_versions_helpers import ALICE, ALL, CAROL, ENTITY, ORG, OTHER, PERIOD, pin, reset, setup
+from finance_agents.close import CLOSE_AGENT_VERSION, anomaly, cli, graph, service, versions
 from finance_agents.close import books as bk
-from finance_agents.close.ledger import MemoryLedger
-from finance_agents.close.tools import close_registry, demo_source
 from finance_agents.config import settings
-from finance_agents.contracts import Principal
-from finance_agents.gateway import FakeGateway
 from finance_agents.observability import otel
-from langgraph.checkpoint.memory import MemorySaver
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-
-ORG = UUID("00000000-0000-0000-0000-000000000001")
-OTHER = UUID("00000000-0000-0000-0000-000000000002")
-ALICE = Principal(user_id="alice", org_id=ORG, org_slug="acme", groups=["finance", "analysts"], roles=["analyst"])
-CAROL = Principal(user_id="carol", org_id=ORG, org_slug="acme", groups=[], roles=["admin"])
-ENTITY, PERIOD = "acme-us", "2026-11"
-ALL = lambda: set(versions.VERSIONS)  # noqa: E731 the regression gate cleared everything
-
-
-def setup(source=demo_source) -> None:
-    wiring.configure(
-        gateway=FakeGateway(),
-        registry=close_registry(books=source, ledger=MemoryLedger()),
-        checkpointer=MemorySaver(),
-        books=source,
-    )
-
-
-@pytest.fixture(autouse=True)
-def reset():
-    yield
-    wiring.configure()
-    versions.configure()
-    runlog.configure()
-    anomaly.configure()
-
-
-def pin(version: str, org: UUID = ORG) -> None:
-    versions.configure(versions.Rollout(pins={str(org): version}), ALL)
 
 
 # ---------- the two versions ----------
@@ -234,68 +200,3 @@ def test_the_report_names_a_version_only_when_a_rollout_assigned_one(capsys):
     pinned = versions.assign(str(ORG), ENTITY, versions.Rollout(pins={str(ORG): "v2"}), ALL())
     cli._print_report({**base, "release": pinned.state()})
     assert "Version v2 (challenger, pinned)" in capsys.readouterr().out
-
-
-# ---------- the run log ----------
-async def test_a_finished_close_leaves_one_record_with_no_memo_and_a_redacted_note():
-    memo = "Refund J Smith card 4111 1111 1111 1111 jo@example.com"
-    source = lambda *_: _books_with(memo)  # noqa: E731
-    setup(source)
-    sink = runlog.ListSink()
-    runlog.configure(sink)
-    pin("v2")
-    ref = {"base": "demo", "mutations": [{"name": "add_bank_line", "memo": "recipe only"}]}
-    started = await service.start_close(ALICE, ENTITY, PERIOD, "t-log", books_ref=ref)
-    assert sink.records == []  # nothing is logged until the close finishes
-    entry, *others = (e["id"] for e in started["package"]["entries"])  # every entry must be decided
-    await service.decide(CAROL, "t-log", others, {entry: "ask jo@example.com or call 415-555-0134"})
-    (rec,) = sink.records
-    assert rec["record"] == "close_run" and rec["organization"] == str(ORG) and rec["entity"] == ENTITY
-    assert rec["agent_version"] == CLOSE_AGENT_VERSION and rec["release"]["version"] == "v2"
-    assert rec["input"]["books_ref"] == ref and rec["input"]["books_sha256"] == runlog.books_hash(_books_with(memo))
-    assert rec["decision"]["rejected"] == {entry: "ask [redacted-email] or call [redacted-phone]"}
-    assert rec["timings"]["decision_seconds"] >= 0
-    by_id = {e["id"]: e["status"] for e in rec["outcome"]["entries"]}
-    assert by_id[entry] == "draft" and {by_id[i] for i in others} == {"posted"}  # the rejected one never posts
-    text = json.dumps(rec)
-    for secret in (memo, "4111", "jo@example.com", "J Smith"):
-        assert secret not in text
-
-
-async def test_a_sink_that_raises_does_not_fail_the_close(caplog):
-    class Broken:
-        def write(self, record):
-            raise OSError("disk full")
-
-    setup()
-    runlog.configure(Broken())
-    started = await service.start_close(ALICE, ENTITY, PERIOD, "t-broken")
-    with caplog.at_level(logging.WARNING):
-        done = await service.decide(CAROL, "t-broken", [e["id"] for e in started["package"]["entries"]])
-    assert done["status"] == "closed"
-    assert "close run log write failed (OSError)" in caplog.text
-
-
-async def test_no_sink_configured_writes_nothing(tmp_path, monkeypatch):
-    monkeypatch.delenv("HR_CLOSE_RUN_LOG", raising=False)
-    monkeypatch.chdir(tmp_path)
-    setup()
-    started = await service.start_close(ALICE, ENTITY, PERIOD, "t-none")
-    await service.decide(CAROL, "t-none", [e["id"] for e in started["package"]["entries"]])
-    assert list(tmp_path.iterdir()) == []
-
-
-async def test_the_file_sink_appends_json_lines(tmp_path, monkeypatch):
-    path = tmp_path / "runs.jsonl"
-    monkeypatch.setenv("HR_CLOSE_RUN_LOG", str(path))
-    setup()
-    started = await service.start_close(ALICE, ENTITY, PERIOD, "t-file")
-    await service.decide(CAROL, "t-file", [e["id"] for e in started["package"]["entries"]])
-    (line,) = path.read_text().splitlines()
-    assert json.loads(line)["release"]["version"] == "v1"
-
-
-def _books_with(memo: str) -> bk.Books:
-    b = bk.demo_books()
-    b.bank_lines.append(bk.CashLine(date="2026-11-30", amount_cents=-3500, memo=memo))  # type: ignore[arg-type]
-    return b

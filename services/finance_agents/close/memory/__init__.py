@@ -3,12 +3,14 @@
 Memory informs and never decides: a pattern approved many times is a label, never a permission; money is approved by
 a person each time (docs/adr/0015-memory-informs-never-decides.md).
 
-Layout: `store.py` (the row, the port, the in-memory and Postgres adapters), `service.py` (cleaning, pattern matching,
-remember, recall, erase, permissions). This file re-exports the public names so `memory.X` keeps working.
+Layout: `store.py` (the row, the port, the in-memory and Postgres adapters), `patterns.py` (cleaning, figure masking,
+amount bands, the pattern), `service.py` (remember, recall, list, erase, permissions). This file re-exports the public
+names so `memory.X` keeps working.
 """
 
 from __future__ import annotations
 
+from .patterns import WITHHELD, Pattern, clean, mask_figures, pattern_of
 from .service import (
     APPROVAL,
     CONTROLLER_ROLE,
@@ -16,19 +18,14 @@ from .service import (
     KEEP,
     REJECTION,
     SHOWN,
-    WITHHELD,
     Decision,
     Explanation,
-    Pattern,
-    clean,
     decision_value,
     earlier_explanations,
     earlier_for_entry,
     forget,
     is_controller_decision,
     list_memory,
-    mask_figures,
-    pattern_of,
     remember,
 )
 from .store import InMemoryMemory, MemoryStore, PostgresMemory, Row, configure, current
