@@ -1,0 +1,118 @@
+"""The year-end closing entry: the one step a December close has that a November close does not.
+
+At a fiscal year-end the income and expense accounts are closed to retained earnings. That entry is the largest of the
+year and its effect cannot be undone, so it is a SECOND approval, after the adjusting entries are posted:
+
+  run 1  the ordinary close of the period. It drafts the adjusting entries (and, at a year-end, an entry for each
+         prepaid whose service has ended). `YearEnd.propose` finds drafts and holds the closing entry. The controller
+         approves, the adjusting entries post, and `close_period` is refused (`year_end_closing_required`): the
+         year is not closed until its income and expense balances are.
+  run 2  the same period, a new thread. Every adjusting entry comes back already posted (an entry's id is a hash of its
+         content), so none is left to draft; `YearEnd.propose` computes the closing entry from the trial balance after
+         them, drafts it, and the controller approves it as its own package. Then `close_period` is allowed.
+
+The preparer still cannot approve it (the ledger refuses), and the model writes none of it: the lines come from
+`checks.closing_entry_lines`. Nothing here runs in a month that is not the fiscal year-end.
+
+In production: the accounting system's trial balance already includes posted entries, so run 2 reads it directly.
+In this demo: the books are the period's UNADJUSTED trial balance and the entries come back from the ledger, so the
+    balance after adjusting is the books plus the posted entries this run re-proposed, because the books are static.
+shortcut: an entry posted in run 1 that run 2's checks no longer find would be missing from that sum; upgrade by
+    reading the ledger's posted entries for the period (`Ledger.entries`) when the books are live.
+"""
+
+from __future__ import annotations
+
+from typing import Any, ClassVar
+
+from ..harness.registry import ToolRegistry
+from . import checks
+from .checks import JournalEntry
+from .team import Finding, Kind, _args, _call, _entry_dict, _principal, usd
+from .tools import BooksSource
+
+CLOSING = "year_end_closing"  # the finding kind, and the prefix of the entry's `source`
+
+
+class YearEnd:
+    name: ClassVar[str] = "YearEnd"
+    kind: ClassVar[Kind] = "deterministic"
+
+    def __init__(self, registry: ToolRegistry, books: BooksSource) -> None:
+        self.registry, self.books = registry, books
+
+    async def propose(self, state: dict[str, Any]) -> dict[str, Any]:
+        """Draft the closing entry when it may be proposed; otherwise say why not in the package's `review`."""
+        if state.get("errors"):
+            return {}  # a failed read: the graph reports it, and the books may not exist
+        principal = _principal(state)
+        books = self.books(principal, state["entity"], state["period"])
+        if not checks.is_year_end(books):
+            return {}
+        review = dict(state.get("review", {}))
+
+        def note(status: str, why: str) -> dict[str, Any]:
+            return {"review": {**review, "year_end": {"closing_entry": status, "why": why}}}
+
+        if any(f["level"] == "blocker" for f in state.get("findings", [])):
+            return {}  # the graph reports it; no closing entry is proposed with a blocker open
+        entries = state.get("entries", [])
+        if drafts := [e["id"] for e in entries if e["status"] != "posted"]:
+            return note(
+                "held", f"adjusting entries still drafts: {len(drafts)}; post them, then close the period again"
+            )
+        adjusted = checks.apply_entries(books.trial_balance, [JournalEntry(**e) for e in entries])
+        lines = checks.closing_entry_lines(adjusted)
+        if not lines:
+            return note("none", "no income or expense balance is left to close")
+        source = f"{CLOSING}:{state['period']}"
+        closing = JournalEntry(
+            id="proposed", entity=state["entity"], period=state["period"], memo="", source=source, lines=lines
+        )
+        if left := checks.income_statement_balances(checks.apply_entries(adjusted, [closing])):
+            return {
+                "findings": [
+                    Finding(
+                        id=f"{CLOSING}_incomplete:{state['period']}",
+                        kind=f"{CLOSING}_incomplete",
+                        treatment="human",
+                        level="blocker",
+                        amount_cents=sum(abs(b) for b in left.values()),
+                        summary=f"After the closing entry {len(left)} income or expense accounts still hold a balance.",
+                        evidence={"source": "reviewer", "accounts": left},
+                    ).model_dump(mode="json")
+                ]
+            }
+        net = sum(checks.income_statement_balances(adjusted).values())  # signed: a credit (profit) is negative
+        memo = f"Close {state['period'][:4]} income and expense accounts to retained earnings"
+        body = _entry_dict(memo, source, lines)
+        finding = Finding(
+            id=source,
+            kind=CLOSING,
+            treatment="entry",
+            level="confirm",
+            amount_cents=sum(x.debit_cents for x in lines),
+            summary=f"Close the year: {len(lines) - 1} income and expense accounts are cleared and "
+            f"{usd(abs(net))} {'profit' if net < 0 else 'loss'} goes to retained earnings.",
+            evidence={"source": "general_ledger_year_to_date", "net_result_cents": net, "accounts": len(lines) - 1},
+            entry=body,
+        )
+        res = await _call(self.registry, principal, state, "propose_journal_entry", {**_args(state), **body})
+        if not res.ok:
+            finding = finding.model_copy(
+                update={
+                    "id": f"entry_refused:{source}",
+                    "kind": "entry_refused",
+                    "treatment": "human",
+                    "summary": f"The year-end closing entry was refused ({res.error}); a person must handle it.",
+                    "entry": None,
+                }
+            )
+            return {"findings": [finding.model_dump(mode="json")]}
+        return {
+            "findings": [finding.model_dump(mode="json")],
+            "entries": [*entries, res.output],
+            **note(
+                "proposed", "the adjusting entries are posted; this entry closes the year and needs its own approval"
+            ),
+        }
