@@ -110,7 +110,7 @@ events-demo:      ## a simulated queue: good event, duplicate, poison, a viewer,
 # ---------- versions as cohorts and replay of the run log (docs/adr/0016, evals/README.md); offline, no stack ----------
 CANDIDATE ?= v2
 replay:           ## replay the SIMULATED run log through CANDIDATE (default v2); exits 1 on drift or a guardrail regression
-	$(UV) python evals/replay.py --candidate $(CANDIDATE)
+	$(UV) python evals/close/replay.py --candidate $(CANDIDATE)
 
 cohort-report:    ## per-version table and a plain verdict, from the SIMULATED run log
-	$(UV) python evals/cohorts.py
+	$(UV) python evals/close/cohorts.py

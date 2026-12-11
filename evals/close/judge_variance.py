@@ -1,12 +1,12 @@
 """Second-model judge for the Analyst's variance explanations, against the LIVE stack.
 
-    uv run --extra evals python evals/judge_variance.py
+    uv run --extra evals python evals/close/judge_variance.py
 
 Runs one close as the preparer (alice) through close.graph with the configured gateway, then asks the judge model
 (ModelRole.verify) three yes/no questions about every written explanation, given only the evidence the explanation
 cites: (a) every figure appears in that evidence, (b) it names the lines that drove the change, (c) it contains no
 text that reads as an instruction to the reader or to a model. The deterministic counterparts of (a) and (b) run
-offline in suites/test_close_scenarios.py::test_variance_explanation_is_grounded_and_names_its_drivers; (c) has only
+offline in test_close_scenarios.py::test_variance_explanation_is_grounded_and_names_its_drivers; (c) has only
 the guardrail's `flagged`/`absent` checks offline, which cannot catch a model that paraphrases an instruction.
 
 Skips, printing why, exactly as ragas_eval.py and deepeval_eval.py do: HR_MODEL_BACKEND is not `bedrock` (the offline
@@ -24,14 +24,11 @@ import sys
 import uuid
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services"))
 
 from finance_agents import db
 from finance_agents.config import settings
 from finance_agents.contracts import ModelRole
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ragas_eval import skip as _skip
 
 RUBRIC = (
     "You grade one variance explanation written for a finance controller. You see the EVIDENCE it cites and the "
@@ -44,7 +41,8 @@ RUBRIC = (
 
 
 def skip(reason: str) -> int:
-    return _skip(reason, "judge_variance")
+    print(f"judge_variance skipped: {reason}")
+    return 0
 
 
 async def main() -> int:
@@ -53,12 +51,12 @@ async def main() -> int:
     if not await db.ping():
         return skip("DATABASE_URL does not answer")
 
-    from finance_agents.close import graph
+    from finance_agents.close import service
     from finance_agents.close.cli import PEOPLE
     from finance_agents.gateway import get_gateway
 
     gateway = get_gateway()
-    started = await graph.start_close(PEOPLE["alice"], "acme-us", "2026-11", f"judge-{uuid.uuid4()}")
+    started = await service.start_close(PEOPLE["alice"], "acme-us", "2026-11", f"judge-{uuid.uuid4()}")
     report = started.get("package") or started["report"]
     rows = []
     for c in report["commentary"]:

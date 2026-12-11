@@ -1,6 +1,6 @@
-"""Close scenarios: evals/datasets/close_scenarios.jsonl through the real close graph, scored against an answer key.
+"""Close scenarios: datasets/close_scenarios.jsonl through the real close graph, scored against an answer key.
 
-Each row builds a month (suites/close_books.py), runs `finance_agents.close.graph` with the offline gateway, an
+Each row builds a month (close_books.py), runs `finance_agents.close.graph` with the offline gateway, an
 in-memory ledger and an in-memory checkpointer, and compares what came out with the row's `answer_key`, which was
 written from the accounting rules in close/checks.py and policies.py, never copied from a run. Where the program
 and the key disagree the key stays and the row carries `known_gap`: the test is then `xfail(strict=True)`, so the
@@ -20,9 +20,8 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from close_books import build
-from corpus import load_cases
-from finance_agents.close import checks, graph
+from close_books import build, load_cases
+from finance_agents.close import checks, service, wiring
 from finance_agents.close.ledger import MemoryLedger
 from finance_agents.close.policies import POLICIES
 from finance_agents.close.tools import close_registry
@@ -56,7 +55,7 @@ def reset_graph():
     # keeps its ledger and its idempotency table together; this eval makes each scenario its own deployment.
     runner.IDEMPOTENCY = {}
     yield
-    graph.configure()
+    wiring.configure()
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -75,17 +74,17 @@ async def run(case: dict) -> dict[str, Any]:
     """The whole close as the preparer, then the controller approving every proposed entry (a blocked run has none)."""
     ledger = MemoryLedger()
     source = lambda _p, _e, _per: build(case)  # noqa: E731 a fresh Books on every read
-    graph.configure(
+    wiring.configure(
         gateway=FakeGateway(),
         registry=close_registry(books=source, ledger=ledger),
         checkpointer=MemorySaver(),
         books=source,
     )
     thread = f"scenario-{case['id']}-{uuid.uuid4()}"
-    started = await graph.start_close(ALICE, "acme-us", "2026-11", thread)
+    started = await service.start_close(ALICE, "acme-us", "2026-11", thread)
     out: dict[str, Any] = {"books": build(case), "ledger": ledger, "started": started, "thread": thread}
     if started["status"] == "awaiting_approval":
-        out["done"] = await graph.decide(CAROL, thread, [e["id"] for e in started["package"]["entries"]])
+        out["done"] = await service.decide(CAROL, thread, [e["id"] for e in started["package"]["entries"]])
         out["report"] = out["done"]["report"]
     else:
         out["report"] = started["report"]
@@ -140,7 +139,7 @@ async def test_answer_key(case, audit_sink):
         # a blocked run leaves nothing to approve
         if key["before_approval"] == "blocked":
             with pytest.raises(LookupError):
-                await graph.decide(CAROL, got["thread"], [])
+                await service.decide(CAROL, got["thread"], [])
         ok = True
     finally:
         RESULTS[case["category"]].append("pass" if ok else ("gap" if case.get("known_gap") else "fail"))

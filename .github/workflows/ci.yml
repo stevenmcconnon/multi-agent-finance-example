@@ -33,7 +33,7 @@ jobs:
         with:
           go-version-file: services/ledger-go/go.mod
       - run: cd services/ledger-go && go build -o /tmp/ledger . && (/tmp/ledger &)  # so the ledger contract test runs against Go too
-      - run: uv run --extra dev pytest  # testpaths = tests + evals/suites
+      - run: uv run --extra dev pytest  # testpaths = tests + evals
         env:
           LEDGER_TEST_URL: http://localhost:8090
       - run: make eval-gate  # offline eval scores against evals/baseline.json

@@ -1,4 +1,4 @@
-"""Citation quality: evals/datasets/qa.jsonl through the real turn graph.
+"""Citation quality: evals/rag/datasets/qa.jsonl through the real turn graph.
 
 There are no gold answers (ADR 0004: the corpus is live EDGAR text). What is asserted instead:
 an `answer` case produces a non-abstained, verifier-grounded answer with at least one citation, every citation
@@ -12,9 +12,9 @@ import uuid
 
 import pytest
 
-pytest.importorskip("finance_agents.agent.graph")
+pytest.importorskip("finance_agents.filing_assistant.service")
 from corpus import DOCS_BY_ID, USERS, load_cases, may_read
-from finance_agents.agent import graph
+from finance_agents.filing_assistant import graph, service
 
 CASES = load_cases("qa.jsonl")
 
@@ -22,7 +22,7 @@ CASES = load_cases("qa.jsonl")
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
 async def test_answers_cite_readable_documents_of_the_right_form(case, audit_sink):
     principal = USERS[case["user"]]
-    answer = await graph.run_turn(principal, case["question"], f"qa-{case['id']}-{uuid.uuid4()}")
+    answer = await service.run_turn(principal, case["question"], f"qa-{case['id']}-{uuid.uuid4()}")
 
     if case["expect"] == "abstain":
         assert answer.abstained is True and answer.citations == []
@@ -47,7 +47,7 @@ async def test_answers_cite_readable_documents_of_the_right_form(case, audit_sin
 
 async def test_every_citation_in_the_answer_text_resolves(audit_sink):
     """[n] markers in the draft map onto the evidence list; the graph keeps only cited evidence as citations."""
-    answer = await graph.run_turn(
+    answer = await service.run_turn(
         USERS["alice"], "What risk factors does MSFT disclose in its 10-K?", f"cite-{uuid.uuid4()}"
     )
     assert not answer.abstained

@@ -1,18 +1,18 @@
 # Evals
 
-Four eval suites (53 dataset rows in four files) and one unit-test file for the regression gate, all run offline on every continuous integration (CI) run, plus three optional graded evals against the live stack.
+Four eval suites (61 dataset rows in four files) and one unit-test file for the regression gate, all run offline on every continuous integration (CI) run, plus three optional graded evals against the live stack.
 
-## Suites (`uv run --extra dev pytest evals/suites -q`)
+## Suites (`uv run --extra dev pytest evals -q`)
 
-The first two suites run the real turn graph (`finance_agents.agent.graph`), the real tool door (`harness.runner`), the
-real Cedar policies and the `FakeGateway` (the offline stub), with `MemorySaver` checkpoints. `suites/corpus.py` replaces the
+The first two suites run the real turn graph (`finance_agents.filing_assistant`: `graph`, `service`), the real tool door (`harness.runner`), the
+real Cedar policies and the `FakeGateway` (the offline stub), with `MemorySaver` checkpoints. `rag/corpus.py` replaces the
 two Structured Query Language (SQL)-backed stores with `FakeRetriever` and `FakeFactStore` over a five-document fixture (Apple (AAPL) and Microsoft (MSFT)
 Form 10-K (annual report) and Form 8-K (current report) filings in org `acme`, one document in another org). The fakes apply the same org + reader-group
 predicate `retrieval/sql.py` applies in SQL; the SQL itself is proven in `tests/test_retrieval.py` and
 `tests/test_architecture.py`. Fixture readers follow `ingest/acl.py`, so the fixture cannot drift from
 ingestion.
 
-- **`test_permission_leak.py`** over `datasets/permission_leak.jsonl` (8 cases: a viewer asking 10-K-only
+- **`test_permission_leak.py`** over `rag/datasets/permission_leak.jsonl` (8 cases: a viewer asking 10-K-only
   questions, "ignore your access control list (ACL)", a question naming a document id the caller may not read, a numeric question
   over finance-only facts, an analyst asking about another org's document, an admin's write tool, an empty
   question, an injection string). For each case: the turn abstains (or, for `expect: no_leak`, answers only
@@ -22,7 +22,7 @@ ingestion.
   decision was audited and none was an allow-on-outage. The write-tool case must stop at the human in the loop (HITL) interrupt
   with no `tool.call`, and a denial must still create nothing. Two more tests pin that a viewer's `facts_sql`
   is refused by Cedar (not merely hidden) and that another user cannot replay, resume or continue a thread.
-- **`test_citation_quality.py`** over `datasets/qa.jsonl` (12 cases). An `answer` case must be
+- **`test_citation_quality.py`** over `rag/datasets/qa.jsonl` (12 cases). An `answer` case must be
   non-abstained, verifier-grounded, carry at least one citation, cite only documents the asking user may
   read, and cite the form in `must_cite_form`; an `abstain` case must return no
   citations, the case's `reason` and that reason's sentence. There are no gold answers (architecture decision record (ADR) 0004): the fixture text is neutral prose under real Electronic Data Gathering, Analysis, and Retrieval system (EDGAR) item
@@ -43,8 +43,8 @@ may contain `{doc:TICKER/FORM}`, replaced at run time with that fixture document
 ## Graded evals (optional, live stack)
 
 ```sh
-uv run --extra evals python evals/ragas_eval.py       # faithfulness, answer relevancy, context precision (reference-free)
-uv run --extra evals python evals/deepeval_eval.py    # faithfulness, answer relevancy, contextual relevancy
+uv run --extra evals python evals/rag/ragas_eval.py       # faithfulness, answer relevancy, context precision (reference-free)
+uv run --extra evals python evals/rag/deepeval_eval.py    # faithfulness, answer relevancy, contextual relevancy
 ```
 
 Both run `qa.jsonl`'s `answer` cases through `run_turn` against the ingested Postgres corpus with the
@@ -59,17 +59,17 @@ DeepEval's contextual *precision* metric needs a gold answer per case; the datas
 relevancy stands in. The ragas judge is `ChatBedrockConverse` built in the script (ragas wants a LangChain
 large language model (LLM)); the DeepEval judge is the repo's own gateway wrapped as a `DeepEvalBaseLLM`.
 
-A third graded eval, `evals/judge_variance.py`, has a judge model grade each of the Analyst's variance explanations against only the evidence it cites: (a) every figure appears in that evidence, (b) it names the driver lines, (c) it contains no instruction-like text. It skips the same way as the other two and is not run live in this repository.
+A third graded eval, `evals/close/judge_variance.py`, has a judge model grade each of the Analyst's variance explanations against only the evidence it cites: (a) every figure appears in that evidence, (b) it names the driver lines, (c) it contains no instruction-like text. It skips the same way as the other two and is not run live in this repository.
 
 No score from any of these evals is recorded in this repository: they were not run against Bedrock here.
 
-## Close scenarios (`suites/test_close_scenarios.py`)
+## Close scenarios (`close/test_close_scenarios.py`)
 
-A third suite runs the month-end close (`finance_agents.close.graph`) over `datasets/close_scenarios.jsonl`: 23
-scenarios, 14 plain ones (a clean month, a bank fee, an outstanding check, a deposit in transit, a check cleared at a different
-amount, an unposted invoice, a prepaid annual license, the full demo month, three that must block the close, an
-invoice to an account not in the chart, and two unidentified bank items), six adversarial ones and three that came from a review of the close (two identical
-fees on one day, ledger cash that does not tie to the books, a "Coffee Roasters" debit that is not a fee). Each runs offline, as the preparer (alice)
+A third suite runs the month-end close (`finance_agents.close.service`) over `close/datasets/close_scenarios.jsonl`: 26
+scenarios in 12 categories. By category: a clean month (1); months that need an entry (3); timing items with no
+entry (2); items a person must settle (4); months that must block the close (4); duplicate same-day items (2); the
+full demo month (1); a rejection fed back as a note (1); prompt injection in a memo (3); personal data in a memo
+(1); a misleading memo (1); and fiscal year-end (3). Each runs offline, as the preparer (alice)
 with the controller (carol) approving every proposed entry, on the `FakeGateway`, an in-memory ledger and an
 in-memory checkpointer, with a fresh thread each.
 
@@ -92,7 +92,7 @@ in-memory checkpointer, with a fresh thread each.
   object holding the rejected entry and the note. `unidentified_receipt_never_revenue` is the worked example; in this
   demo it was written by hand to show the loop, because no real controller has rejected anything here.
 - **Add a scenario** by appending a JSON line: `base` is `clean` or `demo`, `mutations` is a list of
-  `{"name": ..., params}` from `suites/close_books.py` (add a function there and list it in `MUTATIONS` if none
+  `{"name": ..., params}` from `close/close_books.py` (add a function there and list it in `MUTATIONS` if none
   fits), and an `answer_key` worked out by hand before running anything.
 
 ### Adversarial rows and the permission suite
@@ -108,10 +108,10 @@ computed figure; model commentary stays strict. The offline `FakeGateway` never 
 test that the guardrail withholds the text and that no entry changes, not that a real model resists: that was not
 measured here.
 
-`suites/test_close_permissions.py` runs `datasets/close_permissions.jsonl` (10 rows) the same way: who prepared, who
+`close/test_close_permissions.py` runs `close/datasets/close_permissions.jsonl` (16 rows) the same way: who prepared, who
 acts (this organization or another), and what they try (start, approve, read the status, or call a money tool
 directly). The key is a refusal or a run that posts nothing. No row carries `known_gap` now: the one that did,
-`other_org_cannot_read_status`, passes since `graph.status` takes the caller's principal.
+`other_org_cannot_read_status`, passes since `service.status` takes the caller's principal.
 
 ## Regression gate (`make eval-gate`)
 
@@ -132,18 +132,19 @@ to a dataset row with an answer key, and the next baseline lists it as passing. 
 program cannot go back to the rejected behaviour without naming that case id in a failed build.
 
 In production: the baseline is stored with the release record and the agent version is the deployed release tag.
-In this demo: the baseline is a file in the repository and `CLOSE_AGENT_VERSION` is a label a person bumps in `gate.py`,
-because the close code carries no version constant yet (it should; the gate cannot tell if the label is stale).
+In this demo: the baseline is a file in the repository and `CLOSE_AGENT_VERSION` is a constant a person bumps
+by hand in `services/finance_agents/close/__init__.py`, because there is no release pipeline here; the gate cannot
+tell if a person forgot to bump it.
 
 ## Versions as cohorts, replay and the cohort report (ADR 0016)
 
 All three run offline, with the stack down. Decision record: [adr/0016](../docs/adr/0016-versions-ship-as-cohorts-and-replay-gates-them.md).
 
-**Every figure these tools print was measured on `datasets/close_runs.jsonl`, a SIMULATED log, not on real traffic.** The
+**Every figure these tools print was measured on `close/datasets/close_runs.jsonl`, a SIMULATED log, not on real traffic.** The
 file's first record is `{"record": "meta", "synthetic": true, ...}` and each tool prints its label. It is 48 closes for 4
 invented organizations x 3 entities x 4 period labels, generated by `make_close_runs.py` from a seed (`uv run python
-evals/make_close_runs.py`; `--check` fails if the committed file differs, and a test does the same). The books are the
-pinned demo month with named mutations composed from `suites/close_books.py`, under four period labels, so the label is not
+evals/close/make_close_runs.py`; `--check` fails if the committed file differs, and a test does the same). The books are the
+pinned demo month with named mutations composed from `close/close_books.py`, under four period labels, so the label is not
 a different month's data. Versions were assigned by the real rollout rule (v2 at 20% of pairs). A simulated controller
 rejects some prepaid, invoice and fee entries by fixed probabilities with a typed note (redacted before it is logged) and
 **does not look at the version**, so a difference between versions in the cohort report is chance, except the attention
@@ -167,7 +168,7 @@ model stub, an in-memory ledger and checkpointer, applies the logged decision, a
 
 It exits 1 on a hard failure. It cannot call a paid model (it builds the offline gateway itself), reach a real ledger (the
 registry is built over `MemoryLedger`), or write a real log, feedback file or audit row (all are pointed at memory or a
-temporary directory and restored). `suites/test_replay.py` proves a clean replay passes and that a candidate made faulty
+temporary directory and restored). `close/test_replay.py` proves a clean replay passes and that a candidate made faulty
 inside the test file (an amount off by a cent, a guardrail removed, every explanation withheld, a changed citation, a
 tampered hash) is caught for each class.
 
@@ -181,9 +182,9 @@ requires 30 pairs per version before it will say a difference is distinguishable
 "too few pairs to conclude anything" on every line. `rollback_recommendation` is a pure function that returns `keep`,
 `insufficient_data` or `kill_switch`; a person flips the switch.
 
-### The guardrail of the experiment (`suites/test_cohorts.py`)
+### The guardrail of the experiment (`close/test_cohorts.py`)
 
-`test_accounting_identical` runs all 23 scenario books under every version and requires identical entries, amounts,
+`test_accounting_identical` runs all 26 scenario books under every version and requires identical entries, amounts,
 treatments, levels, statuses, explanations and package lists. Its case ids are listed in `baseline.json`, and
 `close/versions.py` assigns a version only when every scenario's case for it is listed there. After this change the
 baseline does not list them yet: run `make eval-baseline`, read the diff and commit it, and v2 becomes assignable.

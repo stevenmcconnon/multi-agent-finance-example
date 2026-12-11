@@ -12,7 +12,9 @@ In this demo: they are built from the pinned demo month in code, because the eva
 
 from __future__ import annotations
 
+import json
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 from finance_agents.close import books as bk
@@ -147,3 +149,9 @@ def build(row: dict[str, Any]) -> Books:
     for m in row.get("mutations", []):
         MUTATIONS[m["name"]](b, **{k: v for k, v in m.items() if k != "name"})
     return b
+
+
+def load_cases(name: str) -> list[dict[str, Any]]:
+    """The rows of a dataset file under evals/close/datasets."""
+    with (Path(__file__).resolve().parent / "datasets" / name).open() as fh:
+        return [json.loads(line) for line in fh if line.strip()]

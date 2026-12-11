@@ -1,9 +1,9 @@
-"""Generate evals/datasets/close_runs.jsonl: a SIMULATED production run log, seeded and reproducible.
+"""Generate evals/close/datasets/close_runs.jsonl: a SIMULATED production run log, seeded and reproducible.
 
-    uv run python evals/make_close_runs.py [--check]      # --check fails if the committed file differs
+    uv run python evals/close/make_close_runs.py [--check]      # --check fails if the committed file differs
 
 Nothing in the output happened. It is 48 closes for 4 organizations x 3 entities x 4 months, each on books built by
-composing the existing scenario mutations (evals/suites/close_books.py) with a seeded random choice, run through the
+composing the existing scenario mutations (evals/close/close_books.py) with a seeded random choice, run through the
 real close graph on the offline model stub with versions assigned by the real rollout rule (v2 at 20% of
 organization-entity pairs). A simulated controller then approves or rejects each entry by a fixed policy, with a typed
 note on a rejection, and a simulated clock supplies the time between the package and the decision. The controller
@@ -31,7 +31,7 @@ from typing import Any
 from uuid import UUID, uuid5
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from finance_agents.close import CLOSE_AGENT_VERSION, graph, runlog, versions  # noqa: E402
+from finance_agents.close import CLOSE_AGENT_VERSION, runlog, service, versions  # noqa: E402
 from replay import principals, sandbox, wire  # noqa: E402
 
 OUT = Path(__file__).resolve().parent / "datasets" / "close_runs.jsonl"
@@ -133,11 +133,11 @@ async def generate() -> list[dict[str, Any]]:
                         0, 6 * 3600
                     )
                     thread = f"sim-{org_id}-{entity}-{period}"
-                    started = await graph.start_close(alice, entity, period, thread, books_ref=ref)
+                    started = await service.start_close(alice, entity, period, thread, books_ref=ref)
                     if started["status"] == "awaiting_approval":
                         now.t += rng.choice([rng.uniform(1.5, 8), rng.uniform(8, 30), rng.uniform(30, 96)]) * 3600
                         d = controller(rng, started["package"]["entries"])
-                        await graph.decide(carol, thread, d["approved"], d["rejected"])
+                        await service.decide(carol, thread, d["approved"], d["rejected"])
     return sink.records
 
 
@@ -146,7 +146,7 @@ def render(records: list[dict[str, Any]]) -> str:
         "record": "meta",
         "synthetic": True,
         "label": "SIMULATED production log: synthetic books, simulated controller and clock; no real traffic",
-        "generator": "evals/make_close_runs.py",
+        "generator": "evals/close/make_close_runs.py",
         "seed": SEED,
         "rollout": {"percent": dict(ROLLOUT.percent)},
         "agent_version": CLOSE_AGENT_VERSION,

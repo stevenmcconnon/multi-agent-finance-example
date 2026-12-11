@@ -8,11 +8,11 @@ import sys
 from pathlib import Path
 
 import pytest
-from finance_agents.close import graph, runlog, versions
+from finance_agents.close import runlog, versions, wiring
 from finance_agents.harness import runner
 from test_close_scenarios import CASES, ORG, run
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cohorts  # noqa: E402
 
 
@@ -20,7 +20,7 @@ import cohorts  # noqa: E402
 def reset():
     runner.IDEMPOTENCY = {}
     yield
-    graph.configure()
+    wiring.configure()
     versions.configure()
 
 

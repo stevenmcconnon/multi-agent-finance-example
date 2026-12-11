@@ -52,7 +52,7 @@ packages = ["services/finance_agents"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["tests", "evals/suites"]
+testpaths = ["tests", "evals"]
 pythonpath = ["services"]
 
 [tool.ruff]

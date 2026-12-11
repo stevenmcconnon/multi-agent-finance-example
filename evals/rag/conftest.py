@@ -1,6 +1,6 @@
 """Fixtures for the eval suites: the real LangGraph turn (MemorySaver, FakeGateway) over corpus.py's fake stores.
 
-What is real: finance_agents.agent.graph (nodes, routing, HITL interrupt), harness.runner.run_tool (Cedar,
+What is real: finance_agents.filing_assistant (graph nodes, routing, HITL interrupt), harness.runner.run_tool (Cedar,
 idempotency, retries, breakers, audit), the Cedar policies in db/policies, the FakeGateway, MemorySaver.
 What is faked: the SQL (corpus.FakeRetriever / corpus.FakeFactStore apply the predicate of retrieval/sql.py in
 Python). tests/test_retrieval.py proves the SQL itself.
@@ -8,12 +8,9 @@ Python). tests/test_retrieval.py proves the SQL itself.
 
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 from corpus import FakeFactStore, FakeRetriever
-from finance_agents.agent import graph
-from finance_agents.authz import audit
+from finance_agents.filing_assistant import wiring
 from finance_agents.gateway import FakeGateway
 from finance_agents.harness import runner
 from finance_agents.harness.registry import ToolRegistry
@@ -27,22 +24,8 @@ def wire_graph():
     registry = ToolRegistry(
         [SearchDocumentsTool(FakeRetriever()), FactsSqlTool(FakeFactStore()), CalculatorTool(), CreateTicketTool()]
     )
-    graph.configure(checkpointer=MemorySaver(), registry=registry, gateway=FakeGateway())
+    wiring.configure(checkpointer=MemorySaver(), registry=registry, gateway=FakeGateway())
     runner.IDEMPOTENCY = {}
     yield
-    graph.configure()
+    wiring.configure()
     runner.IDEMPOTENCY = None
-
-
-@pytest.fixture
-def audit_sink(monkeypatch) -> list[dict[str, Any]]:
-    """Every audit row of the test as {kind, user, payload, thread_id}; nothing reaches Postgres."""
-    rows: list[dict[str, Any]] = []
-
-    async def sink(kind, principal, payload, thread_id):
-        rows.append(
-            {"kind": kind, "user": principal.user_id if principal else None, "payload": payload, "thread_id": thread_id}
-        )
-
-    monkeypatch.setattr(audit, "AUDIT_SINK", sink)
-    return rows

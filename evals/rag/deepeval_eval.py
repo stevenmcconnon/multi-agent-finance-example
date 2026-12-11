@@ -1,6 +1,6 @@
-"""DeepEval over evals/datasets/qa.jsonl against the LIVE stack.
+"""DeepEval over evals/rag/datasets/qa.jsonl against the LIVE stack.
 
-    uv run --extra evals python evals/deepeval_eval.py
+    uv run --extra evals python evals/rag/deepeval_eval.py
 
 Metrics: faithfulness, answer relevancy, contextual relevancy. DeepEval's contextual PRECISION needs a gold
 answer per case and the dataset carries none (ADR 0004), so contextual relevancy stands in for it.
@@ -16,7 +16,7 @@ import asyncio
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services"))
 
 from finance_agents import db
 from finance_agents.config import settings

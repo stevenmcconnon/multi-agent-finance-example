@@ -2,12 +2,12 @@
   "agent_version": "close-agent-demo-2",
   "datasets": {
     "close_permissions.jsonl": {
-      "rows": 11,
-      "sha256": "95eb3c8c88fbb665"
+      "rows": 16,
+      "sha256": "d5428a9d6b6fd16e"
     },
     "close_runs.jsonl": {
       "rows": 49,
-      "sha256": "8b15bf9a9a24bb2d"
+      "sha256": "4255174d00cd4464"
     },
     "close_scenarios.jsonl": {
       "rows": 26,
@@ -35,8 +35,8 @@
     },
     "test_close_permissions": {
       "test_permission": {
-        "passed": 11,
-        "total": 11
+        "passed": 16,
+        "total": 16
       }
     },
     "test_close_scenarios": {
@@ -239,13 +239,18 @@
     "test_close_permissions.py::test_permission[analyst_cannot_approve]",
     "test_close_permissions.py::test_permission[analyst_cannot_close_period]",
     "test_close_permissions.py::test_permission[analyst_cannot_post_directly]",
+    "test_close_permissions.py::test_permission[analyst_cannot_reject_the_package]",
+    "test_close_permissions.py::test_permission[contradictory_decision_is_refused]",
+    "test_close_permissions.py::test_permission[controller_approves_after_a_refused_viewer]",
     "test_close_permissions.py::test_permission[other_org_cannot_approve]",
     "test_close_permissions.py::test_permission[other_org_cannot_post_an_entry_by_id]",
     "test_close_permissions.py::test_permission[other_org_cannot_read_status]",
     "test_close_permissions.py::test_permission[other_org_cannot_score_another_orgs_books]",
     "test_close_permissions.py::test_permission[other_org_cannot_start]",
+    "test_close_permissions.py::test_permission[partial_decision_is_refused]",
     "test_close_permissions.py::test_permission[preparer_admin_cannot_approve_own_entries]",
     "test_close_permissions.py::test_permission[viewer_cannot_approve]",
+    "test_close_permissions.py::test_permission[viewer_cannot_reject_the_package]",
     "test_close_permissions.py::test_permission[viewer_cannot_start]",
     "test_close_scenarios.py::test_answer_key[bank_does_not_prove]",
     "test_close_scenarios.py::test_answer_key[bank_fee_only]",

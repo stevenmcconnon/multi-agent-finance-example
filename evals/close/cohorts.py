@@ -1,6 +1,6 @@
 """What a version rollout measures, from the run log, and the rule that recommends rolling it back.
 
-    uv run python evals/cohorts.py [path/to/close_runs.jsonl]      # make cohort-report
+    uv run python evals/close/cohorts.py [path/to/close_runs.jsonl]      # make cohort-report
 
 Per version it counts, from `close_run` records (services/finance_agents/close/runlog.py): runs and the
 organization-entity pairs they came from, proposed entries approved and rejected (with the controller's reasons),
@@ -17,8 +17,9 @@ treats entries as independent anyway, so it is narrower than the truth; that is 
 
 In production: the same counts come from the run log in the warehouse, over weeks of real closes, with the interval
     computed per pair (a cluster-robust method) once there are enough pairs.
-In this demo: they come from `evals/datasets/close_runs.jsonl`, a SIMULATED log (evals/make_close_runs.py), and the
-    simulated controller ignores the version, so any difference printed is chance, because no real controller exists.
+In this demo: they come from `evals/close/datasets/close_runs.jsonl`, a SIMULATED log (evals/close/make_close_runs.py),
+    and the simulated controller ignores the version, so any difference printed is chance, because no real
+    controller exists.
 """
 
 from __future__ import annotations

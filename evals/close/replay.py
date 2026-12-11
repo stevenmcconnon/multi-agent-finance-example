@@ -1,6 +1,6 @@
 """Replay logged production closes through a CANDIDATE agent version and diff the result against what production did.
 
-    uv run python evals/replay.py [--candidate v2] [--log evals/datasets/close_runs.jsonl]      # make replay
+    uv run python evals/close/replay.py [--candidate v2] [--log evals/close/datasets/close_runs.jsonl]  # make replay
 
 Each `close_run` record (services/finance_agents/close/runlog.py) names its books (a recipe, here), the version that ran
 it and the controller's decision. The replay rebuilds the books, pins the candidate, runs the real graph and applies the
@@ -39,10 +39,19 @@ from typing import Any
 from uuid import UUID
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE / "suites"))
 from close_books import build  # noqa: E402
 from finance_agents.authz import audit  # noqa: E402
-from finance_agents.close import anomaly, anomaly_synthetic, feedback, graph, memory, runlog, versions  # noqa: E402
+from finance_agents.close import (  # noqa: E402
+    anomaly,
+    feedback,
+    graph,
+    memory,
+    runlog,
+    service,
+    versions,
+    wiring,
+)
+from finance_agents.close.anomaly import synthetic as anomaly_synthetic  # noqa: E402
 from finance_agents.close.ledger import MemoryLedger  # noqa: E402
 from finance_agents.close.tools import close_registry  # noqa: E402
 from finance_agents.contracts import Principal  # noqa: E402
@@ -65,7 +74,7 @@ def principals(org_id: UUID, slug: str = "replay") -> tuple[Principal, Principal
 @contextmanager
 def sandbox(sink: runlog.RunSink, rollout: versions.Rollout, clock: Any = None) -> Iterator[None]:
     """Everything a close touches outside itself, pointed somewhere harmless, and put back afterwards."""
-    saved = (audit.AUDIT_SINK, runner.IDEMPOTENCY, feedback.FEEDBACK_FILE, graph.time)
+    saved = (audit.AUDIT_SINK, runner.IDEMPOTENCY, feedback.FEEDBACK_FILE, graph.time, service.time)
 
     async def nowhere(*_: Any) -> None:
         return None
@@ -79,23 +88,23 @@ def sandbox(sink: runlog.RunSink, rollout: versions.Rollout, clock: Any = None) 
         anomaly.configure(lambda _entity, period: anomaly_synthetic.demo_history("acme-us", period))
         versions.configure(rollout, lambda: set(versions.VERSIONS))  # the replay IS the gate: any version may be tried
         if clock:
-            graph.time = clock  # a simulated clock: the report node and the review node both read `graph.time`
+            graph.time = service.time = clock  # a simulated clock: the review and report nodes and `decide` read `time`
         try:
             yield
         finally:
-            audit.AUDIT_SINK, runner.IDEMPOTENCY, feedback.FEEDBACK_FILE, graph.time = saved
+            audit.AUDIT_SINK, runner.IDEMPOTENCY, feedback.FEEDBACK_FILE, graph.time, service.time = saved
             runlog.configure()
             memory.configure()
             anomaly.configure()
             versions.configure()
-            graph.configure()
+            wiring.configure()
 
 
 def wire(books_ref: dict[str, Any]) -> None:
     """A fresh offline close: stub model, in-memory ledger and checkpoints, and the books the record names."""
     source = lambda _p, _e, _per: build(books_ref)  # noqa: E731 a fresh Books on every read
     runner.IDEMPOTENCY = {}  # an entry id is a content hash, so a new ledger needs a new idempotency table
-    graph.configure(
+    wiring.configure(
         gateway=FakeGateway(),
         registry=close_registry(books=source, ledger=MemoryLedger()),
         checkpointer=MemorySaver(),
@@ -179,17 +188,20 @@ async def replay_one(rec: dict[str, Any], candidate: str, sink: runlog.ListSink,
     wire(ref)
     alice, carol = principals(UUID(rec["organization"]))  # entry ids hash the organization, so replay as the same one
     thread = f"replay-{rec['run']}"
-    started = await graph.start_close(alice, rec["entity"], rec["period"], thread, books_ref=ref)
+    started = await service.start_close(alice, rec["entity"], rec["period"], thread, books_ref=ref)
     if started["status"] == "awaiting_approval":
         now = {e["source"]: e["id"] for e in started["package"]["entries"]}  # the candidate's ids, by finding
         then = {e["id"]: e["source"] for e in rec["outcome"]["entries"]}
         logged = rec["decision"] or {"approved": [], "rejected": {}}
-        await graph.decide(
-            carol,
-            thread,
-            [now[then[i]] for i in logged["approved"] if then[i] in now],
-            {now[then[i]]: n for i, n in logged["rejected"].items() if then[i] in now},
-        )
+        approved = [now[then[i]] for i in logged["approved"] if then[i] in now]
+        rejected = {now[then[i]]: n for i, n in logged["rejected"].items() if then[i] in now}
+        # A decision must cover every entry. An entry the candidate proposes that the controller never saw is drift
+        # in itself: report it, and reject it so the rest of the run can still be compared.
+        for source, new in now.items():
+            if new not in approved and new not in rejected:
+                report.hard.append(f"{where} drift: the candidate proposes an entry nobody decided ({source})")
+                rejected[new] = "replay: not in the logged decision"
+        await service.decide(carol, thread, approved, rejected)
     cand = sink.records[-1]
     report.hard += [f"{where} drift: {d}" for d in drift(rec["outcome"], cand["outcome"])]
     report.hard += [

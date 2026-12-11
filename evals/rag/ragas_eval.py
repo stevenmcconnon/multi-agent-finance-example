@@ -1,6 +1,6 @@
-"""Ragas over evals/datasets/qa.jsonl against the LIVE stack (Postgres corpus, configured gateway).
+"""Ragas over evals/rag/datasets/qa.jsonl against the LIVE stack (Postgres corpus, configured gateway).
 
-    uv run --extra evals python evals/ragas_eval.py [--suite ragas]
+    uv run --extra evals python evals/rag/ragas_eval.py [--suite ragas]
 
 Metrics: faithfulness, answer relevancy, context precision (the reference-free variant: the dataset carries
 no gold answers, ADR 0004). Skips, with the reason printed, when `ragas` is not installed, when
@@ -23,7 +23,7 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services"))
 
 from finance_agents import db
 from finance_agents.config import settings
@@ -52,15 +52,15 @@ async def cited_contexts(answer) -> list[str]:
 
 
 async def collect() -> list[dict]:
-    from finance_agents.agent import graph
+    from finance_agents.filing_assistant import service, wiring
 
-    await graph.startup()
+    await wiring.startup()
     samples = []
     for case in (json.loads(line) for line in DATASET.read_text().splitlines() if line.strip()):
         if case["expect"] != "answer":
-            continue  # abstain cases are judged by evals/suites, not by a grader
+            continue  # abstain cases are judged by evals/rag, not by a grader
         thread_id = f"ragas-{case['id']}"
-        ans = await graph.run_turn(await principal_for(case["user"]), case["question"], thread_id)
+        ans = await service.run_turn(await principal_for(case["user"]), case["question"], thread_id)
         if ans.abstained:
             print(f"{case['id']}: abstained (not scored)")
             continue
@@ -73,7 +73,7 @@ async def collect() -> list[dict]:
                 "retrieved_contexts": await cited_contexts(ans),
             }
         )
-    await graph.shutdown()
+    await wiring.shutdown()
     return samples
 
 

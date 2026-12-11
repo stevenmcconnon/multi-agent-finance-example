@@ -3,9 +3,10 @@
     uv run --extra dev python evals/gate.py          # run the suites, compare with evals/baseline.json, exit 1 if worse
     uv run --extra dev python evals/gate.py --write  # run the suites, rewrite evals/baseline.json (a person commits it)
 
-It runs `evals/suites` in process, records every case's outcome, and builds a scorecard: pass counts per suite and
-category, the row count and content hash of each dataset, and every passing case id. `compare` is a pure function
-of two scorecards. See evals/README.md, "Regression gate".
+It runs `evals/` (the close and rag suites and test_gate.py) in process, records every case's outcome, and builds a
+scorecard: pass counts per suite and category, the row count and content hash of each dataset, and every passing
+case id. `compare` is a pure function of two
+scorecards. See evals/README.md, "Regression gate".
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ import pytest
 from finance_agents.close import CLOSE_AGENT_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
-DATASETS = ROOT / "evals" / "datasets"
+DATASETS = [ROOT / "evals" / "close" / "datasets", ROOT / "evals" / "rag" / "datasets"]
 BASELINE = ROOT / "evals" / "baseline.json"
 SCORECARD = ROOT / "data" / "eval-scorecard.json"  # data/ is git-ignored: a run's output, never committed
 
@@ -40,12 +41,16 @@ class _Collector:
             state = "skip"
         else:
             return
-        self.outcomes[report.nodeid.removeprefix("evals/suites/")] = state or "skip"
+        self.outcomes[report.nodeid.rsplit("/", 1)[-1]] = state or "skip"
 
 
 def _categories() -> dict[str, str]:
     """Scenario id -> its dataset category; every other test is its own category (the test function's name)."""
-    rows = (json.loads(x) for x in (DATASETS / "close_scenarios.jsonl").read_text().splitlines() if x.strip())
+    rows = (
+        json.loads(x)
+        for x in (ROOT / "evals" / "close" / "datasets" / "close_scenarios.jsonl").read_text().splitlines()
+        if x.strip()
+    )
     return {r["id"]: r["category"] for r in rows}
 
 
@@ -61,7 +66,7 @@ def scorecard(outcomes: dict[str, str]) -> dict[str, Any]:
         cell["passed"] += state == "pass"
     datasets = {
         p.name: {"rows": len([x for x in p.read_text().splitlines() if x.strip()]), "sha256": _sha(p)}
-        for p in sorted(DATASETS.glob("*.jsonl"))
+        for p in sorted(f for d in DATASETS for f in d.glob("*.jsonl"))
     }
     return {
         "agent_version": CLOSE_AGENT_VERSION,
@@ -126,9 +131,7 @@ def table(card: dict[str, Any]) -> str:
 
 def main(argv: list[str]) -> int:
     collector = _Collector()
-    pytest.main(
-        [str(ROOT / "evals" / "suites"), "-q", "-p", "no:cacheprovider", "--no-header", "-rN"], plugins=[collector]
-    )
+    pytest.main([str(ROOT / "evals"), "-q", "-p", "no:cacheprovider", "--no-header", "-rN"], plugins=[collector])
     card = scorecard(collector.outcomes)
     SCORECARD.parent.mkdir(exist_ok=True)
     SCORECARD.write_text(json.dumps(card, indent=2) + "\n")

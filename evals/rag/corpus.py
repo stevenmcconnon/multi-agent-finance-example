@@ -1,6 +1,6 @@
 """The in-memory corpus and fake stores the eval suites run over.
 
-What is real: finance_agents.agent.graph (nodes, routing, HITL interrupt), harness.runner.run_tool (Cedar,
+What is real: finance_agents.filing_assistant (graph nodes, routing, HITL interrupt), harness.runner.run_tool (Cedar,
 idempotency, retries, breakers, audit), the Cedar policies in db/policies, the FakeGateway, MemorySaver.
 What is faked: the SQL. `FakeRetriever` and `FakeFactStore` stand in for PgHybridRetriever / PgFactStore and
 apply the same org + reader-group predicate retrieval/sql.py applies in SQL, so the suites exercise every
@@ -19,7 +19,7 @@ from finance_agents.authz import audit
 from finance_agents.contracts import Chunk, Fact, Principal, RetrievalRequest, RetrievalResult
 from finance_agents.ingest.acl import groups_for
 
-DATASETS = Path(__file__).resolve().parents[1] / "datasets"
+DATASETS = Path(__file__).resolve().parent / "datasets"
 ORG = UUID("00000000-0000-0000-0000-000000000001")  # acme (db/migrations/0002_seed_dev.sql)
 OTHER_ORG = UUID("00000000-0000-0000-0000-000000000002")
 NS = UUID("6ba7b810-9dad-11d1-80b4-00c04fd430c8")

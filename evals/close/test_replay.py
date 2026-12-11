@@ -13,11 +13,12 @@ from pathlib import Path
 
 import pytest
 from finance_agents.authz import audit
-from finance_agents.close import feedback, graph, memory, runlog, team, versions
+from finance_agents.close import feedback, graph, memory, presentation, runlog, service, versions, wiring
+from finance_agents.close.agents import analyst, reconciler
 from finance_agents.config import settings
 from finance_agents.harness import runner
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import make_close_runs  # noqa: E402
 import replay  # noqa: E402
 
@@ -62,25 +63,28 @@ async def test_the_replay_never_reaches_a_paid_model_a_real_ledger_or_a_real_fil
     def paid(*_a, **_k):
         raise AssertionError("a paid model gateway was requested")
 
-    monkeypatch.setattr(graph, "get_gateway", paid)
+    monkeypatch.setattr(wiring, "get_gateway", paid)
     monkeypatch.setattr(settings, "hr_model_backend", "bedrock")
     monkeypatch.setattr(settings, "hr_ledger_url", "http://127.0.0.1:1")  # nothing listens there
     monkeypatch.setattr(feedback, "FEEDBACK_FILE", tmp_path / "feedback.jsonl")
     monkeypatch.setenv("HR_CLOSE_RUN_LOG", str(tmp_path / "runs.jsonl"))
     monkeypatch.chdir(tmp_path)
-    before = (audit.AUDIT_SINK, runner.IDEMPOTENCY, graph.time, feedback.FEEDBACK_FILE)
+    before = (audit.AUDIT_SINK, runner.IDEMPOTENCY, graph.time, service.time, feedback.FEEDBACK_FILE)
     assert (await replay.replay(RECORDS, "v2")).ok
     assert list(tmp_path.iterdir()) == []  # no feedback file, no run log, nothing
-    assert (audit.AUDIT_SINK, runner.IDEMPOTENCY, graph.time, feedback.FEEDBACK_FILE) == before
+    assert (audit.AUDIT_SINK, runner.IDEMPOTENCY, graph.time, service.time, feedback.FEEDBACK_FILE) == before
     assert (versions._rollout, versions._cleared) == (None, None) and runlog._sink is None
     assert isinstance(memory.current(), memory.InMemoryMemory)
 
 
 async def test_drift_in_an_amount_is_a_hard_failure_naming_the_run(faulty, monkeypatch):
-    original = team._entry
-    monkeypatch.setattr(
-        team, "_entry", lambda memo, source, debit, credit, cents: original(memo, source, debit, credit, cents + 1)
-    )
+    original = presentation._entry
+
+    def off_by_a_cent(memo, source, debit, credit, cents):
+        return original(memo, source, debit, credit, cents + 1)
+
+    for agent in (reconciler, analyst):  # each module holds its own name for the one `_entry`
+        monkeypatch.setattr(agent, "_entry", off_by_a_cent)
     report = await replay.replay(RECORDS, faulty)
     assert not report.ok
     drifted = [h for h in report.hard if " drift: " in h]
@@ -92,7 +96,8 @@ async def test_a_flag_production_raised_and_the_candidate_does_not_is_a_hard_fai
     async def passes_everything(_principal, _state, _where, text):
         return text
 
-    monkeypatch.setattr(team, "_guard", passes_everything)
+    for agent in (reconciler, analyst):
+        monkeypatch.setattr(agent, "_guard", passes_everything)
     report = await replay.replay(RECORDS, faulty)
     guard = [h for h in report.hard if " guardrail: " in h]
     assert not report.ok and len(guard) >= len(FLAGGED)
@@ -103,15 +108,15 @@ async def test_withheld_and_shown_flips_are_reported_and_a_changed_treatment_als
     async def withholds(self, question, items):
         return "", [], False, ""
 
-    monkeypatch.setattr(team.Analyst, "_explain", withholds)
+    monkeypatch.setattr(analyst.Analyst, "_explain", withholds)
     report = await replay.replay(RECORDS, faulty)
     assert any("shown -> withheld" in c for c in report.explanation_changes)
     assert any("treatment: explain -> human" in h for h in report.hard)  # an explained variance is now for a person
 
 
 async def test_a_changed_citation_set_is_reported_but_is_not_a_failure(faulty, monkeypatch):
-    original = team._cite
-    monkeypatch.setattr(team, "_cite", lambda state, tail, title: original(state, tail + "/x", title))
+    original = analyst._cite
+    monkeypatch.setattr(analyst, "_cite", lambda state, tail, title: original(state, tail + "/x", title))
     report = await replay.replay(RECORDS, faulty)
     assert report.ok, report.text()
     assert any("citation set changed" in c for c in report.explanation_changes)
